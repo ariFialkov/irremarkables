@@ -21,6 +21,8 @@ async function boot() {
 
   const game = new Game(canvas);
   window.__game = game; // console/testing hook
+  // open the Rollerz session (stakes, balance, round math) while the world renders
+  game.connect();
 
   function resize() {
     game.resize(window.innerWidth, window.innerHeight);

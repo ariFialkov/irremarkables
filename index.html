@@ -12,6 +12,10 @@
   <link rel="icon" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <title>Irremarkables</title>
+  <!-- Rollerz SDK, then Ragency, from the same environment (VITE_ROLLERZ_URL in .env:
+       testing while we build, production when we ship). All round math runs there. -->
+  <script src="%VITE_ROLLERZ_URL%/sdk/sdk.global.js"></script>
+  <script src="%VITE_ROLLERZ_URL%/ragency/ragency.global.js"></script>
   <link rel="stylesheet" href="./src/style.css" />
 </head>
 <body>
@@ -38,6 +42,7 @@
           <div class="bet-options" id="bet-options"></div>
         </div>
         <button id="play-btn" class="play-btn">DROP IN</button>
+        <div class="menu-status hidden" id="menu-status" role="status"></div>
         <div class="wallet-row">
           <span class="wallet-label">WALLET</span>
           <span class="wallet-value" id="wallet-value">$0</span>
@@ -92,6 +97,15 @@
       <button id="switch-cancel" class="pill-btn">CANCEL</button>
     </div>
 
+    <!-- ===================== PLATFORM ERROR ===================== -->
+    <div id="fatal" class="screen overlay fatal hidden" role="alertdialog" aria-labelledby="fatal-text">
+      <div class="results-card">
+        <div class="results-title">HOLD UP</div>
+        <p class="fatal-text" id="fatal-text"></p>
+        <button id="fatal-btn" class="play-btn hidden"></button>
+      </div>
+    </div>
+
     <!-- ===================== RESULTS ===================== -->
     <div id="results" class="screen overlay hidden">
       <div class="results-card">
@@ -101,6 +115,7 @@
         <div class="results-mult" id="results-mult">0.00&times;</div>
         <div class="results-stats" id="results-stats"></div>
         <button id="results-btn" class="play-btn">BACK TO LOBBY</button>
+        <div class="results-note" id="results-note" role="status"></div>
       </div>
     </div>
   </div>

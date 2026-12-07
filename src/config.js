@@ -1,20 +1,25 @@
 // Central tuning knobs for the whole game.
 export const CONFIG = {
-  // ---- Betting / RTP ----
-  RTP: 0.96,               // long-run return-to-player the director steers toward
-  BETS: [1, 5, 10, 25, 50, 100],
-  STARTING_WALLET: 1000,
+  // ---- Rollerz platform (all round math runs on the Rollerz backend) ----
+  // The stake list, the balance, the currency and every round's payout come
+  // from the SDK (src/rollerz.js). Nothing here decides what a round pays.
+  ROLLERZ: {
+    PRESET: 'ragency',      // Single Shot preset: the payout ladder rounds are drawn from
+  },
 
-  // Target-multiplier distribution brackets: [weight, min, max].
-  // The director samples the round's payout multiplier from these, then
-  // rescales so the expected value equals RTP exactly.
-  MULT_BRACKETS: [
-    [0.58, 0.05, 0.85],
-    [0.26, 0.90, 1.80],
-    [0.11, 1.80, 4.00],
-    [0.042, 4.00, 12.0],
-    [0.008, 12.0, 40.0],
-  ],
+  // ---- Round pacing (Ragency correction logic, src/rtp.js) ----
+  // The payout is fixed by the server when the round starts. These only
+  // steer how quickly the on-screen total climbs to it, so a round of any
+  // size plays out in a sensible time (and well inside the SDK session's
+  // 15 minute idle timeout).
+  PACE_BASE: 70,           // seconds a round aims to take ...
+  PACE_PER_LOG: 30,        // ... plus this x ln(1 + payout multiple)
+  CATCHUP_KILL: 0.35,      // a kill also claws back this much of the shortfall vs the schedule
+  CATCHUP_TOKEN: 0.06,     // ... and a token this much
+  AHEAD_DAMP: 0.5,         // awards are scaled by this while well ahead of the schedule
+  IDLE_FORCE_AFTER: 1.0,   // x the pace: a survival bonus starts ticking the total up ...
+  IDLE_FORCE_BY: 1.8,      // ... so it lands on the payout by this x the pace, even idle
+  STRIKE_MIN_TIME: 10,     // seconds into a round before the hunters may strike (no-win rounds too)
 
   // ---- Economy (all values are multiples of the bet) ----
   TOKEN_VALUE: 0.006,      // idle token pickup

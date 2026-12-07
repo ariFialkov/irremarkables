@@ -7,7 +7,8 @@ Pick a superpower, place your bet, and drop into a continuous lobby battle royal
 ## How the game works
 
 - **Simulated multiplayer** — the lobby is filled with named bots that roam, fight, fly, blink, and kill each other. A live leaderboard and kill feed keep the lobby feeling occupied. When a "player" dies, another one joins.
-- **Betting / RTP director** (`src/rtp.js`) — each round you place a bet. The director samples a hidden target payout multiplier from a bracketed distribution whose expected value is normalized to exactly `CONFIG.RTP` (0.96 by default). Your winnings (kills + tokens) are clamped so the final pickup lands exactly on target — and the instant you hit it, a **nemesis** carrying a counter to your current power is dispatched to end your run. Long-run return trends to the configured RTP while every round plays and reads as skill.
+- **Rollerz Single Shot math** (`src/rollerz.js`) — every round's money runs on the Rollerz backend through the Rollerz SDK. You pick a stake from the amounts the session offers and DROP IN: the game calls `sdk.play(stake)` on the **Single Shot** engine, and the result's `totalWinAmount` (stake × the shot's multiple) is that round's prize. The balance, the stakes and the currency all come from the platform session; the game never draws or computes a payout itself.
+- **Ragency director** (`src/rtp.js`) — the round then plays out freely while the director steers your on-screen total (kills + tokens) onto that predetermined prize: kills and tokens are worth more while you are behind schedule and less while you are well ahead, a survival bonus ticks the total up if you stop playing, and the last pickup lands exactly on the prize. The moment it does, a couple of ordinary-looking hunters close in and end your run, and the round is reported to Ragency and collected (the server pays the prize).
 - **Streaming, regenerating world** — the map is generated in chunks around the player. Each chunk samples a slowly drifting biome field, so suburban neighbourhoods blend into metropolitan blocks (and back) at the edges as new terrain generates — always daytime, never a visible map swap.
 
 ## Superpowers
@@ -42,6 +43,42 @@ npm run preview   # serve the production build
 npm run check     # verify dist/ contains only host-safe file types
 npm run catalog   # re-render the asset catalog (see below)
 ```
+
+## Rollerz platform (SDK + Ragency)
+
+The game runs on the [Rollerz](https://rollerz.dev) platform. All of its round math comes from the Rollerz backend through the SDK; the client only plays rounds out.
+
+**How a round works** (`src/rollerz.js` is the only file that talks to the platform):
+
+1. **Boot.** `index.html` loads the SDK and then Ragency with `<script>` tags. The game calls `sdk.init({ engineId: SINGLE_SHOT })` and `sdk.openGame()`, then switches to the `ragency` preset (`CONFIG.ROLLERZ.PRESET`). The stakes, the balance and the currency format come from that session.
+2. **Drop in.** `sdk.play(stake)` takes the stake and returns the round. Its `totalWinAmount` is the prize, and the director (`src/rtp.js`) plays the round out until the total on screen lands exactly on it.
+3. **While playing.** Every change to the total goes to `ragency.updateWin` as the money shown and its multiple of the stake.
+4. **Run over.** `ragency.reportResult`, `sdk.log.score`, then `sdk.collect(roundId)`, which is when the server pays. If collect fails, the results screen offers a retry, which is safe to repeat.
+5. **Recovery.** The open round's id is kept in `localStorage` until it is collected. If the page closes mid-round, the next load collects it first and tells the player what it paid.
+
+**Errors** follow the SDK's error codes:
+- A retryable problem shows a message in place.
+- An unknown outcome (`CLIENT_TIMEOUT`, `RECOVER_REQUIRED`) asks the player to reload, and a play is never resent.
+- A session that has ended sends the player back to the platform's lobby.
+
+The platform's mute (`MUTE_CHANGED`) mutes the game without touching the player's own sound setting.
+
+**Amounts** are whole numbers in the platform's minor units (cents) everywhere, and are shown with `formatAmount` from `@rollerz/framework` in the session's currency. The demo session on the testing server uses euros.
+
+**Environments.** `VITE_ROLLERZ_URL` in `.env` picks the SDK environment, and Vite writes it into `index.html` at build time:
+
+```bash
+# .env (committed): testing, which is also what the beta platform uses
+VITE_ROLLERZ_URL=https://test.rollerz.dev
+# production build
+VITE_ROLLERZ_URL=https://prod.rollerz.dev npm run build
+```
+
+Opened with no launch parameters (as on GitHub Pages or `npm run dev`), the testing server runs the game as a **demo** session with a demo balance. Production only opens games launched from the platform.
+
+**Testing outcomes.** Add `#dev` to the URL, or use `npm run dev`, to get Rollerz's test-outcome panel and the `[RollerzSDK]` / `[Ragency]` console logs. The panel lets you force a band (no win, any band, the top band) for the next round. The server only honours test outcomes on demo sessions of the testing environment.
+
+**Docs:** [Getting started](https://rollerz.dev/sdk/getting-started.html), [Single Shot](https://rollerz.dev/sdk/engines.html), [API reference](https://rollerz.dev/sdk/api-reference.html), [Game building guide](https://rollerz.dev/sdk/game-building-guide.html), [Game design guide](https://rollerz.dev/sdk/game-design-guide.html), [Submit a game](https://rollerz.dev/sdk/game-deployment.html). The Rollerz skill for coding agents is in `.claude/skills/rollerz-sdk`. Your docs token stays in `~/.rollerz/docs-token`, never in the repo.
 
 ## Cel-shaded reskin
 
@@ -110,7 +147,7 @@ sub-directory. `sw.js` and `manifest.json` are optional — delete them and the
 game still plays, you just lose offline/installable support (which also
 requires the site be served over HTTPS).
 
-Tuning knobs (RTP, bet sizes, spawn probabilities, bot counts, world size, etc.) live in `src/config.js`.
+Tuning knobs (round pacing, spawn probabilities, bot counts, world size, etc.) live in `src/config.js`. Stakes and payouts come from the Rollerz platform, not from here.
 
 ## PWA
 

@@ -17,6 +17,7 @@ class AudioEngine {
   constructor() {
     this.ctx = null;
     this.enabled = (() => { try { return localStorage.getItem('irr_sound') !== '0'; } catch { return true; } })();
+    this.platformMuted = false;   // the Rollerz platform's mute (MUTE_CHANGED); never saved
     this.noiseBuf = null;
     this.last = {};
     this._k = 1;
@@ -88,7 +89,12 @@ class AudioEngine {
   }
 
   get t() { return this.ctx.currentTime + 0.005; }
-  get on() { return !!this.ctx && this.enabled; }
+  get on() { return !!this.ctx && this.enabled && !this.platformMuted; }
+  // the platform's mute button: separate from the player's own sound toggle
+  setPlatformMuted(muted) {
+    this.platformMuted = !!muted;
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 0.62, this.ctx.currentTime, 0.02);
+  }
   // per-sound rate limit so a brawl doesn't become white noise
   gate(name, gap) {
     const now = this.ctx.currentTime;

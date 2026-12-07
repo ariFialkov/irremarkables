@@ -22,11 +22,6 @@ export function weightedPick(items, weightOf) {
 
 export const dist2d = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 
-export function formatMoney(v) {
-  if (v >= 1000) return '$' + (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k';
-  return '$' + v.toFixed(2);
-}
-
 const FIRST = ['Shadow', 'Neon', 'Turbo', 'Vex', 'Nova', 'Grim', 'Pixel', 'Crash', 'Zero', 'Hyper',
   'Rogue', 'Static', 'Blitz', 'Omen', 'Drift', 'Venom', 'Echo', 'Frost', 'Ember', 'Volt',
   'Ghost', 'Rex', 'Jinx', 'Onyx', 'Comet'];

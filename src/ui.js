@@ -1,13 +1,17 @@
 import { CONFIG } from './config.js';
 import { POWERS } from './powers.js';
 import { buffIcon, powerIcon, LOCK_ICON } from './icons.js';
-import { formatMoney } from './utils.js';
 import { SFX } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 
 export class UI {
-  constructor() {
+  // platform: the Rollerz connection (src/rollerz.js). The UI reads the
+  // balance, the stakes and the currency format from it; it never keeps
+  // money of its own.
+  constructor(platform) {
+    this.platform = platform;
+    this.fmt = (v) => platform.format(v);
     this.menu = $('menu');
     this.hud = $('hud');
     this.results = $('results');
@@ -18,14 +22,20 @@ export class UI {
     this.onResultsDone = null;
 
     this.powerIndex = 0;
-    this.bet = CONFIG.BETS[1];
+    this.bet = null;          // the stake picked (minor units), one of platform.amounts
+    this.amounts = [];
+    this.playBusy = false;
     this.rareUnlocked = new Set();
     this.announceTimer = null;
 
     this.buildMenu();
     this.buildSwitchOverlay();
 
-    $('results-btn').addEventListener('click', () => { SFX.click(); this.onResultsDone?.(); });
+    $('results-btn').addEventListener('click', () => {
+      SFX.click();
+      if (this.onResultsRetry) { const retry = this.onResultsRetry; this.onResultsRetry = null; retry(); return; }
+      this.onResultsDone?.();
+    });
     $('sound-btn').addEventListener('click', () => {
       SFX.setEnabled(!SFX.enabled);
       $('sound-btn').classList.toggle('off', !SFX.enabled);
@@ -36,30 +46,65 @@ export class UI {
 
   // ---------- MENU ----------
   buildMenu() {
-    const betWrap = $('bet-options');
-    betWrap.innerHTML = '';
-    for (const b of CONFIG.BETS) {
-      const chip = document.createElement('button');
-      chip.className = 'bet-chip' + (b === this.bet ? ' on' : '');
-      chip.textContent = '$' + b;
-      chip.addEventListener('click', () => {
-        SFX.click();
-        this.bet = b;
-        betWrap.querySelectorAll('.bet-chip').forEach((c) => c.classList.toggle('on', c === chip));
-      });
-      betWrap.appendChild(chip);
-    }
-
     $('play-btn').addEventListener('click', () => {
       SFX.unlock();
       const power = POWERS[this.powerIndex];
       if (power.rare && !this.rareUnlocked.has(power.id)) return;
+      if (this.playBusy || this.bet == null) return;
       SFX.click();
       this.onPlay?.(power, this.bet);
     });
-
     this.renderPowerGrid();
+    this.setPlayBusy(true, 'CONNECTING…');
   }
+
+  // The stakes the session offers (minor units), as stake chips.
+  setPlayAmounts(amounts, defaultAmount) {
+    this.amounts = amounts.slice();
+    if (!this.amounts.includes(this.bet)) this.bet = defaultAmount ?? this.amounts[0] ?? null;
+    const betWrap = $('bet-options');
+    betWrap.innerHTML = '';
+    for (const a of this.amounts) {
+      const chip = document.createElement('button');
+      chip.className = 'bet-chip' + (a === this.bet ? ' on' : '');
+      chip.textContent = this.fmt(a);
+      chip.dataset.amount = String(a);
+      chip.addEventListener('click', () => {
+        SFX.click();
+        this.bet = a;
+        betWrap.querySelectorAll('.bet-chip').forEach((c) => c.classList.toggle('on', c === chip));
+      });
+      betWrap.appendChild(chip);
+    }
+    this.setPlayBusy(false);
+  }
+
+  // DROP IN while a play request is out (or before the session is open)
+  setPlayBusy(busy, label = 'DROPPING IN…') {
+    this.playBusy = busy;
+    const btn = $('play-btn');
+    btn.disabled = busy;
+    btn.textContent = busy ? label : 'DROP IN';
+  }
+
+  // A short message under DROP IN (a retryable problem, a recovered round)
+  menuNotice(text = '', isError = false) {
+    const el = $('menu-status');
+    el.textContent = text;
+    el.classList.toggle('error', !!isError);
+    el.classList.toggle('hidden', !text);
+  }
+
+  // A problem the game can't continue past: reload, back to the lobby, or stop.
+  showFatal(message, { actionLabel = null, onAction = null } = {}) {
+    $('fatal-text').textContent = message;
+    const btn = $('fatal-btn');
+    btn.classList.toggle('hidden', !actionLabel);
+    btn.textContent = actionLabel || '';
+    btn.onclick = onAction ? () => { SFX.click(); onAction(); } : null;
+    $('fatal').classList.remove('hidden');
+  }
+  hideFatal() { $('fatal').classList.add('hidden'); }
 
   rollRarePowers() {
     // Rare powers are only sometimes on the menu — re-rolled every lobby visit.
@@ -99,24 +144,27 @@ export class UI {
       grid.appendChild(cell);
     });
     $('power-desc').innerHTML = `<b>${p.name}</b> — ${p.desc}`;
-    $('play-btn').disabled = false;
   }
 
-  showMenu(wallet) {
+  showMenu() {
     this.rollRarePowers();
     this.renderPowerGrid();
-    $('wallet-value').textContent = formatMoney(wallet);
-    // grey out bets the wallet can't cover
-    const chips = $('bet-options').children;
-    for (let i = 0; i < chips.length; i++) {
-      const affordable = CONFIG.BETS[i] <= wallet;
-      chips[i].style.opacity = affordable ? 1 : 0.3;
-      chips[i].style.pointerEvents = affordable ? 'auto' : 'none';
-      if (!affordable && CONFIG.BETS[i] === this.bet) {
-        this.bet = CONFIG.BETS[0];
-        chips[0]?.classList.add('on');
-        chips[i].classList.remove('on');
-      }
+    const balance = this.platform.balance;
+    $('wallet-value').textContent = this.fmt(balance);
+    // grey out stakes the balance can't cover
+    const chips = [...$('bet-options').children];
+    for (const chip of chips) {
+      const affordable = Number(chip.dataset.amount) <= balance;
+      chip.style.opacity = affordable ? 1 : 0.3;
+      chip.style.pointerEvents = affordable ? 'auto' : 'none';
+    }
+    if (this.bet != null && this.bet > balance) {
+      const ok = this.amounts.filter((a) => a <= balance);
+      this.bet = ok.length ? ok[ok.length - 1] : this.bet;
+      chips.forEach((c) => c.classList.toggle('on', Number(c.dataset.amount) === this.bet));
+    }
+    if (this.platform.connected && !this.amounts.some((a) => a <= balance)) {
+      this.menuNotice('Your balance is too low for the smallest stake.', true);
     }
     this.menu.classList.remove('hidden');
     this.hud.classList.add('hidden');
@@ -151,7 +199,7 @@ export class UI {
   // ---------- HUD ----------
   setTotal(total, mult, bump = false) {
     const el = $('total-value');
-    el.textContent = formatMoney(total);
+    el.textContent = this.fmt(total);
     $('total-mult').textContent = mult.toFixed(2) + '×';
     if (bump) {
       el.classList.remove('bump');
@@ -184,7 +232,7 @@ export class UI {
 
   leaderboard(rows) {
     $('leaderboard').innerHTML = rows
-      .map((r) => `<div class="lb-row${r.me ? ' me' : ''}"><span class="lb-name">${r.rank}. ${r.name}</span><span>${formatMoney(r.score)}</span></div>`)
+      .map((r) => `<div class="lb-row${r.me ? ' me' : ''}"><span class="lb-name">${r.rank}. ${r.name}</span><span>${this.fmt(r.score)}</span></div>`)
       .join('');
   }
 
@@ -258,16 +306,40 @@ export class UI {
   get switchOpen() { return !this.switchOverlay.classList.contains('hidden'); }
 
   // ---------- RESULTS ----------
+  // The round's win is shown straight away; DONE stays locked until the
+  // server has paid it (collect), with a retry if that fails.
   showResults({ payout, mult, kills, tokens, place, killerName, killerPower, win }) {
     $('results-title').textContent = win ? 'CASHED OUT' : 'ELIMINATED';
     $('results-title').classList.toggle('win', win);
     $('results-killer').textContent = killerName
       ? `taken down by ${killerName} (${killerPower})`
       : '';
-    $('results-payout').textContent = formatMoney(payout);
-    $('results-mult').textContent = mult.toFixed(2) + '× your bet';
+    $('results-payout').textContent = this.fmt(payout);
+    $('results-mult').textContent = mult.toFixed(2) + '× your stake';
     $('results-stats').innerHTML =
       `<div><b>${kills}</b>KILLS</div><div><b>${tokens}</b>TOKENS</div><div><b>#${place}</b>PLACE</div>`;
     this.results.classList.remove('hidden');
   }
+  setResultsCollecting() {
+    const btn = $('results-btn');
+    btn.disabled = true;
+    btn.textContent = 'COLLECTING…';
+    $('results-note').textContent = '';
+  }
+  setResultsCollected(balance) {
+    const btn = $('results-btn');
+    btn.disabled = false;
+    btn.textContent = 'BACK TO LOBBY';
+    btn.onclick = null;
+    $('results-note').textContent = 'Balance ' + this.fmt(balance);
+  }
+  // collect failed but can be retried: the button retries it
+  setResultsCollectFailed(message, retry) {
+    const btn = $('results-btn');
+    btn.disabled = false;
+    btn.textContent = 'RETRY COLLECT';
+    $('results-note').textContent = message;
+    this.onResultsRetry = retry;
+  }
+
 }

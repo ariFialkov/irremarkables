@@ -12,7 +12,8 @@ import { Director } from './rtp.js';
 import { Controls } from './controls.js';
 import { UI } from './ui.js';
 import { SFX } from './audio.js';
-import { rand, randInt, pick, clamp, botName, formatMoney, weightedPick, RUNTIME } from './utils.js';
+import { rand, randInt, pick, clamp, botName, weightedPick, RUNTIME } from './utils.js';
+import { Platform } from './rollerz.js';
 
 const now = () => performance.now() / 1000;
 const TK_COLOR = 0xc07bff;
@@ -92,7 +93,9 @@ export class Game {
     this.fx = new FX(this.scene, this.renderer);
     this.bams = new BamText(this.scene);
     this.collectibles = new Collectibles(this.scene, this.world);
-    this.ui = new UI();
+    // the Rollerz platform: balance, stakes, and every round's payout
+    this.platform = new Platform();
+    this.ui = new UI(this.platform);
     this.controls = new Controls(canvas);
     this.director = new Director();
 
@@ -101,7 +104,8 @@ export class Game {
     this.slowmoUntil = 0;
     this.time = 0;
 
-    this.wallet = parseFloat(localStorage.getItem('irr_wallet') ?? '') || CONFIG.STARTING_WALLET;
+    this.shownTotal = 0;      // the total the HUD shows (whole minor units)
+    this.roundStarting = false;
 
     this.bots = [];
     this.clones = [];
@@ -144,11 +148,49 @@ export class Game {
     this.fx.onShake = (a) => this.controls.pad.rumble(a);
     this.controls.pad.onActiveChange = (on) => this.ui.setPadMode(on, this.controls.pad.labels);
 
-    this.ui.showMenu(this.wallet);
+    this.ui.showMenu();
     window.addEventListener('pointerdown', () => SFX.unlock(), { once: true });
   }
 
-  saveWallet() { localStorage.setItem('irr_wallet', String(this.wallet)); }
+  // ================= PLATFORM =================
+
+  // Open the Rollerz session (main.js calls this once the world is up).
+  async connect() {
+    this.ui.hideFatal();
+    this.ui.setPlayBusy(true, 'CONNECTING…');
+    try {
+      const { recovered } = await this.platform.connect({
+        onMute: (muted) => SFX.setPlatformMuted(muted),
+        onClose: () => this.sessionClosed(),
+      });
+      this.ui.setPlayAmounts(this.platform.amounts, this.platform.defaultAmount);
+      if (this.state === 'menu') this.ui.showMenu();
+      if (recovered?.paid > 0) this.ui.menuNotice(`Your unfinished round was paid out: ${this.platform.format(recovered.paid)}`);
+    } catch (e) {
+      this.platformFailed(e, () => this.connect());
+    }
+  }
+
+  // Explain a platform failure the right way: a retry in place, a reload,
+  // or back to the lobby when the session is over.
+  platformFailed(e, retry = null) {
+    if (e.kind === 'retry' && retry) {
+      this.ui.showFatal(e.message, { actionLabel: 'TRY AGAIN', onAction: () => { this.ui.hideFatal(); retry(); } });
+    } else if (e.kind === 'lobby') {
+      this.ui.showFatal(e.message, { actionLabel: 'BACK TO LOBBY', onAction: () => this.platform.exitToLobby(e) });
+    } else if (e.kind === 'stop') {
+      this.ui.showFatal(e.message);
+    } else {
+      this.ui.showFatal(e.message, { actionLabel: 'RELOAD', onAction: () => window.location.reload() });
+    }
+  }
+
+  // The platform closed the game (GAME_CLOSE_REQUESTED): stop everything.
+  sessionClosed() {
+    this.controls.setEnabled(false);
+    SFX.setPlatformMuted(true);
+    this.ui.showFatal('This game session has been closed.');
+  }
 
   resize(w, h) {
     this.renderer.setSize(w, h, false);
@@ -477,12 +519,11 @@ export class Game {
     if (byPlayer && this.player) {
       const bounty = this.director.bet * rand(CONFIG.KILL_VALUE_MIN, CONFIG.KILL_VALUE_MAX) *
         (1 + Math.min(2, b.score / 200));
-      const gain = this.director.addWinnings(bounty);
+      const gain = this.director.earn(bounty, 'kill');
       this.player.kills++;
       if (gain > 0) {
         const s = this.project(this._v1.set(px, py, pz));
-        if (s) this.ui.popup(s.x, s.y, '+' + formatMoney(gain), true);
-        this.ui.setTotal(this.director.total, this.director.mult, true);
+        if (s) this.ui.popup(s.x, s.y, '+' + this.platform.format(gain), true);
       }
       SFX.coin();
       this.ui.killfeed(`<b>You</b> ⚡ eliminated <b>${b.ch.name}</b>`, true);
@@ -542,11 +583,27 @@ export class Game {
 
   // ================= ROUND FLOW =================
 
-  startRound(power, bet) {
-    if (bet > this.wallet) return;
-    this.wallet -= bet;
-    this.saveWallet();
-    this.director.startRound(bet);
+  // DROP IN: ask the server for the round first (sdk.play takes the stake
+  // and fixes the payout), then play it out.
+  async startRound(power, stake) {
+    if (this.state !== 'menu' || this.roundStarting) return;
+    this.roundStarting = true;
+    this.ui.setPlayBusy(true);
+    this.ui.menuNotice('');
+    let round;
+    try {
+      round = await this.platform.play(stake);
+    } catch (e) {
+      this.roundStarting = false;
+      this.ui.setPlayBusy(false);
+      if (e.kind === 'retry') this.ui.menuNotice(e.message, true);
+      else this.platformFailed(e);
+      return;
+    }
+    this.roundStarting = false;
+    this.ui.setPlayBusy(false);
+    this.director.startRound(round.stake, round.payout);
+    this.shownTotal = 0;
 
     if (this.player) this.player.ch.dispose();
     const ch = new Character(this.scene, { name: 'YOU', isPlayer: true, power });
@@ -1339,10 +1396,27 @@ export class Game {
     this.collectibles.setXray(false);
   }
 
-  finishRound() {
+  // What the HUD shows, and what Ragency is told, in one place.
+  syncTotal() {
+    const shown = this.director.shown;
+    if (shown === this.shownTotal) return;
+    const up = shown > this.shownTotal;
+    this.shownTotal = shown;
+    this.ui.setTotal(shown, this.director.mult, up);
+    this.platform.showWin(shown);
+  }
+
+  async finishRound() {
+    if (this.state === 'results') return;
+    // A run only ends once the total has reached the round's payout (only
+    // the hunters, who strike after that, can finish you). Guard it anyway,
+    // so what the player sees always matches what the server pays.
+    if (!this.director.targetReached) {
+      this.platform.log('warn', 'round_ended_short', { shown: this.director.shown, payout: this.director.target });
+      this.director.addWinnings(this.director.target);
+    }
+    this.syncTotal();
     const payout = this.director.endRound();
-    this.wallet += payout;
-    this.saveWallet();
     const win = payout >= this.director.bet;
     const rows = this.leaderboardRows();
     const place = rows.find((r) => r.me)?.rank ?? this.bots.length + 1;
@@ -1358,6 +1432,20 @@ export class Game {
       win,
     });
     this.state = 'results';
+    await this.collectRound();
+  }
+
+  // Report the played-out round and collect it: the server pays the win.
+  // A failed collect keeps the results up with a retry (safe to repeat).
+  async collectRound() {
+    this.ui.setResultsCollecting();
+    try {
+      const r = await this.platform.finish({ score: this.player?.kills ?? 0 });
+      this.ui.setResultsCollected(r ? r.balance : this.platform.balance);
+    } catch (e) {
+      if (e.kind === 'retry') this.ui.setResultsCollectFailed(e.message, () => this.collectRound());
+      else this.platformFailed(e);
+    }
   }
 
   backToMenu() {
@@ -1377,7 +1465,7 @@ export class Game {
     this.state = 'menu';
     this.attractBot = null;
     this.attractTimer = 0;
-    this.ui.showMenu(this.wallet);
+    this.ui.showMenu();
   }
 
   // Height a flyer needs to clear whatever is under it and just ahead of it
@@ -1553,12 +1641,11 @@ export class Game {
     const got = this.collectibles.collectTokens(ch.pos.x, ch.pos.z, reach);
     if (got > 0) {
       P.tokens += got;
-      const gain = this.director.addWinnings(got * this.director.bet * CONFIG.TOKEN_VALUE);
+      const gain = this.director.earn(got * this.director.bet * CONFIG.TOKEN_VALUE, 'token');
       SFX.coin();
       if (gain > 0) {
         const s = this.project(this._v1.set(ch.pos.x, 1.5, ch.pos.z));
-        if (s) this.ui.popup(s.x, s.y, '+' + formatMoney(gain));
-        this.ui.setTotal(this.director.total, this.director.mult);
+        if (s) this.ui.popup(s.x, s.y, '+' + this.platform.format(gain));
       }
     }
     const item = this.collectibles.collectItem(ch.pos.x, ch.pos.z, reach + 0.4);
@@ -1723,7 +1810,7 @@ export class Game {
     const entries = this.bots
       .map((b) => ({ name: b.ch.name, score: b.score * this.director.bet * 0.02 + b.score, me: false }));
     if (this.player && this.state !== 'menu') {
-      entries.push({ name: 'You', score: this.director.total, me: true });
+      entries.push({ name: 'You', score: this.director.shown, me: true });
     }
     entries.sort((a, b) => b.score - a.score);
     const rows = entries.slice(0, 6).map((e, i) => ({ ...e, rank: i + 1 }));
@@ -1777,6 +1864,8 @@ export class Game {
       const ev = this.director.update(dt);
       if (ev === 'stalk') this.assignHunters(CONFIG.HUNTER_COUNT);
       else if (ev === 'strike') this.beginStrike();
+      else if (ev === 'idle') this.ui.announce('SURVIVAL BONUS', { dur: 1600 });
+      this.syncTotal();
       this.updateHunt(dt);
 
       this.updateCameraPlay(dt, input);
