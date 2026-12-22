@@ -435,6 +435,14 @@ export class Game {
       } else if (id === 'invisibility') { b.fadeUntil = now() + 2.5; }
       else if (id === 'telekinesis') {
         this.fx.emit(ch.pos.x, 1.6, ch.pos.z, { count: 6, shape: 'spark', color: FXC.tk, color2: FXC.tkDeep, speed: 2.5, life: 0.7, gravity: 1, size: 1.1, spin: 4 });
+      } else if (this.vfx.fromPlayer(ch.pos.x, ch.pos.z) < 45) {
+        // the second wave shows off too (cosmetic only: none of these moves them or hurts anyone)
+        const y = ch.feetY + 1.6;
+        if (id === 'hypnosis') this.fx.emit(ch.pos.x, y, ch.pos.z, { count: 6, shape: 'spark', color: 0xe052ff, color2: 0x7a1fb8, speed: 2, life: 0.8, gravity: 0.5, size: 1.1, spin: 10 });
+        else if (id === 'sonic') { const dx = Math.sin(ch.yaw), dz = Math.cos(ch.yaw); for (let i = 0; i < 3; i++) this.later(i * 0.08, () => ch.alive && this.sonicRing(ch.pos.x + dx * 0.4, ch.feetY + 1.56, ch.pos.z + dz * 0.4, dx, 0, dz, { r0: 0.2, r1: 1.2, speed: 12, life: 0.45 })); }
+        else if (id === 'chrono') { this.energy.halo(ch.pos.x, ch.feetY + 1.2, ch.pos.z, { color: 0x4d7dff, size: 2.4, dur: 0.25, hdr: 1.4 }); this.fx.ring(ch.pos.x, ch.pos.z, { color: 0x4d7dff, maxR: 1.8, dur: 0.4, y: ch.feetY + 0.1 }); }
+        else if (id === 'gravity') this.energy.embers(ch.pos.x, ch.feetY + 0.2, ch.pos.z, { count: 8, color: 0xff9a3c, speed: 1.5, life: 1.2, size: 0.1, lift: 3, up: 3, spread: 0.8 });
+        else if (id === 'animation') this.fx.emit(ch.pos.x, y, ch.pos.z, { count: 5, shape: 'spark', color: 0x5fe04a, color2: 0xffffff, speed: 3, life: 0.6, gravity: 2, size: 1.1, spin: 8 });
       }
     }
     if (b.speedBurst && now() < b.speedBurst) {

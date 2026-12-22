@@ -272,6 +272,8 @@ export class CameraRig {
       pyro: (sd) => [yaw0 + sd * 1.42, 0.08, 6.2], speed: (sd) => [(P.moveDir ?? yaw0) + sd * 0.4, -0.06, 3.6],
       flight: (sd) => [yaw0 + sd * 0.8, -0.3, 6.4], duplication: (sd) => [yaw0 + Math.PI - sd * 0.6, 0.24, 7.2],
       cryo: (sd) => [this.yawVis + sd * 0.5, 0.85, 10.5],
+      sonic: (sd) => [yaw0 + sd * 1.42, 0.08, 6.4], hypnosis: (sd) => [yaw0 + sd * 0.55, 0.06, 4.6],
+      animation: (sd) => [yaw0 + sd * 0.9, 0.3, 7.0],
     }[id];
     if (spec) side = this.pickSide(side, spec);
     switch (id) {
@@ -336,6 +338,28 @@ export class CameraRig {
       }
       case 'shapeshift': {
         this.play('morph', { in: 0.35, hold: 0.6, out: 1.1, shot: () => ({ dist: 6.0, elev: 0.32, fov: 50, side: 0 }) });
+        break;
+      }
+      // (chrono's Foresight and gravity's flip frame their own shots, in powers2.js)
+      case 'sonic': {
+        // side-on to the beam, like the flame jet: the hero at one side, the rings crossing the frame
+        this.play('sonic', {
+          in: 0.35, hold: 1.4, out: 1.2, keep: true,
+          shot: () => ({ yawAbs: ch.yaw + side * 1.42, dist: 6.4, elev: 0.08, fov: 56, side: 0, focusH: 1.4, mix: 0.5, lead: 0 }),
+          target: () => this._v.set(ch.pos.x + Math.sin(ch.yaw) * 4, ch.altitude + 1.4, ch.pos.z + Math.cos(ch.yaw) * 4),
+        });
+        this.kick({ fov: 5 });
+        break;
+      }
+      case 'hypnosis': {
+        // in close past the shoulder, toward the one going under
+        this.play('hypno', { in: 0.25, hold: 0.7, out: 1.1, shot: () => ({ yawAbs: yaw0 + side * 0.55, dist: 4.6, elev: 0.06, fov: 46, side: 0, focusH: 1.5, mix: 0.45 }) });
+        this.kick({ fov: -4 });
+        break;
+      }
+      case 'animation': {
+        // pull out and round so the prop getting up is in frame with the hero
+        this.play('wake', { in: 0.35, hold: 0.9, out: 1.2, shot: () => ({ yawAbs: yaw0 + side * 0.9, dist: 7.0, elev: 0.3, fov: 56, side: 0, focusH: 1.0 }) });
         break;
       }
     }

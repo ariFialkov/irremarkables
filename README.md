@@ -247,9 +247,10 @@ them: the modelled heroes, props, houses and collectibles from
 `public/models/`, through the same cel-shading pass (toon bands and ink
 outline) and lighting. Anything without a model yet falls back to its
 procedural version, as it does in the game; each hero entry has a **Model**
-row saying which it is. The five newest heroes (Hypnosis, Acoustikinesis,
-Chronokinesis, Gravitokinesis, Animation) are procedural for now, and their
-renders are the reference for reskinning them.
+row saying which it is. All fifteen heroes are modelled now; the five
+newest also keep their animated accessories (turning spiral spectacles and
+chest disc, a working chest clock, the orbiting rocks, the wind-up key),
+mounted on the model from points measured on each mesh.
 The **Living props** section has the eight props the Animation power wakes,
 standing, mid-stride and mid-punch. After changing any asset, regenerate and commit the output:
 

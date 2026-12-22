@@ -277,6 +277,21 @@ export const combatMethods = {
       this.bam(x, y + 0.5, z, 'slam', 0.9);
     } else if (id === 'teleport') {
       this.fx.emit(x, y, z, { count: 3 * k, shape: 'spark', color: FXC.tele, color2: FXC.teleDeep, speed: 5, life: 0.35, size: 1.1 });
+    } else if (id === 'hypnosis') {
+      this.fx.emit(x, y + 0.3, z, { count: 4 * k, shape: 'spark', color: 0xe052ff, color2: 0x7a1fb8, speed: 3.5, life: 0.5, size: 1.2, gravity: 1.5, spin: 10 });
+    } else if (id === 'sonic') {
+      // the blow lands with a shout: a ring of sound off the point of impact
+      const ch = this.player.ch, dx = x - ch.pos.x, dz = z - ch.pos.z, d = Math.hypot(dx, dz) || 1;
+      this.sonicRing(x, y, z, dx / d, 0, dz / d, { r0: 0.25, r1: h.fin ? 1.8 : 1.1, speed: 6, life: 0.3, color: 0xff4d5e });
+      this.fx.emit(x, y, z, { count: 3 * k, shape: 'streak', color: 0xffe1e4, color2: 0xff4d5e, speed: 7, life: 0.2, size: 1.1, gravity: 0 });
+    } else if (id === 'chrono') {
+      // the moment stutters: blue after-sparks that hang in the air
+      this.fx.emit(x, y, z, { count: 4 * k, shape: 'spark', color: 0xd4e2ff, color2: 0x4d7dff, speed: 2.5, life: 0.7, size: 1.1, gravity: 0, drag: 5 });
+    } else if (id === 'gravity') {
+      this.fx.emit(x, y, z, { count: 4 * k, shape: 'shard', color: 0x8b3dff, color2: 0x2b1f52, speed: 5, life: 0.45, size: 1.0, gravity: -18, spin: 7 });
+      if (h.fin) this.energy.embers(x, y, z, { count: 4, color: 0xff9a3c, speed: 2, life: 0.8, lift: 1.2 });
+    } else if (id === 'animation') {
+      this.fx.emit(x, y, z, { count: 4 * k, shape: 'spark', color: 0x5fe04a, color2: 0xffffff, speed: 6, life: 0.35, size: 1.2, spin: 9 });
     }
   },
 
@@ -324,6 +339,39 @@ export const combatMethods = {
       this.energy.dome(x, y, z, { color: FXC.tele, radius: 2.2, dur: 0.25, implode: true });
     } else if (id === 'shapeshift') {
       this.fx.burst(x, y, z, { color: FXC.pink, size: 2.6, dur: 0.2 });
+    } else if (id === 'hypnosis') {
+      // the third blow puts them under for a moment: dazed, swaying, open
+      this.energy.halo(x, y + 0.3, z, { color: 0xe052ff, size: 3.6, dur: 0.3, hdr: 1.8 });
+      this.spiralDisc(x, this.world.groundHeightAt(x, z), z, 2.6, 0.7);
+      for (const b of struck) if (b.ch.alive) this.daze(b, 1.0);
+    } else if (id === 'sonic') {
+      // a shout behind the punch: everyone close is blown back a step
+      this.energy.dome(x, y, z, { color: 0xff4d5e, radius: 3.2, dur: 0.3 });
+      this.sonicRing(x, this.world.groundHeightAt(x, z) + 0.3, z, 0, 0, 0, { r0: 0.4, r1: 3.4, speed: 0, life: 0.35, color: 0xffffff, flat: true });
+      SFX.play('sonic', 0.6);
+      for (const b of this.bots) {
+        if (!b.ch.alive || b.held || struck.includes(b) || b.allyUntil > this.time) continue;
+        const dx = b.ch.pos.x - x, dz = b.ch.pos.z - z, d = Math.hypot(dx, dz);
+        if (d < 3.2 && samePlane(b.ch, ch)) { this.knock(b, dx / (d || 1), dz / (d || 1), 7); b.ch.hitReaction(true); }
+      }
+    } else if (id === 'chrono') {
+      // slowed: the one you hit spends the next moment a beat behind
+      this.clockFace(x, this.world.groundHeightAt(x, z), z, ch.yaw, 2.2, 0.5);
+      this.energy.halo(x, y, z, { color: 0x4d7dff, size: 3.4, dur: 0.3, hdr: 1.8 });
+      SFX.play('tick', 0.8);
+      for (const b of struck) if (b.ch.alive) { b.chillUntil = t + 1.8; b.attackCd = Math.max(b.attackCd, 1.0); }
+    } else if (id === 'gravity') {
+      // the blow lands with their whole weight behind it: driven into the street
+      const gy = this.world.groundHeightAt(x, z);
+      this.energy.dome(x, gy, z, { color: 0x8b3dff, radius: 2.6, dur: 0.28, implode: true });
+      this.energy.scar(x, gy, z, { kind: 'crater', size: 3.2, dur: 4, heat: 1.2, color: 0x8b3dff });
+      this.dustRing(x, z, FXC.dust, FXC.dustDeep, 8, 5);
+    } else if (id === 'animation') {
+      // a cartoon wallop: a big comic burst and the word for it
+      this.fx.burst(x, y, z, { color: 0x5fe04a, size: 2.8, dur: 0.22 });
+      this.fx.emit(x, y, z, { count: 8, shape: 'spark', color: 0xffe45c, color2: 0x5fe04a, speed: 7, life: 0.45, size: 1.4, spin: 12 });
+      this.bam(x, y + 0.6, z, 'wake', 1.1);
+      SFX.play('wake', 0.6);
     }
     void deep;
   },
