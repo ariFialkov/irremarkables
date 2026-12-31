@@ -76,7 +76,7 @@ export const POWERS = [
   },
   {
     id: 'animation', name: 'Animation', use: 'Wake a sidekick', color: 0x5fe04a, rare: false,
-    desc: 'Bring the nearest thing on the street to life. It sprouts arms and legs, runs down your enemies and holds them still for you.',
+    desc: 'Bring the nearest thing on the street to life. It grows arms and legs, gets up, and holds your enemies still for you.',
     cooldown: 11, counter: 'pyro',
   },
 ];

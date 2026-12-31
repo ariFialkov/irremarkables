@@ -92,6 +92,7 @@ export class CameraRig {
   begin() {
     const g = this.g, ch = g.player.ch, cam = this.camera;
     this.events.length = 0;
+    this.glideFrom = null;
     this.mode = 'play';
     this.stillT = 0; this.idleK = 0; this.idleOn = false; this.cinematic = 0;
     this.runK = this.sprintK = this.combatK = this.meteorUpK = this.meteorAimK = 0;
@@ -133,6 +134,22 @@ export class CameraRig {
     // a high establishing crane that settles onto the shoulder
     this.play('dropin', { in: 0.01, hold: 0.35, out: 1.9, keep: true, shot: () => ({ dist: 10, elev: 0.55, fov: 60, side: 0 }) });
     this.focus.y = Math.max(this.focus.y, ch.altitude);
+  }
+
+  // the hero is suddenly somewhere else, but the lens should fly there rather
+  // than cut: for `dur` seconds it treats them as being on the way over
+  glide(from, to, dur) {
+    const v = this.at(from, new THREE.Vector3());
+    this.glideFrom = { x: v.x - to.pos.x, y: v.y - to.altitude, z: v.z - to.pos.z, t: 0, dur };
+    this.events.length = 0;
+    this.stillT = 0;
+  }
+  // where the lens takes a hero to be: on them, or part way along a glide
+  at(ch, out) {
+    out.set(ch.pos.x, ch.altitude, ch.pos.z);
+    const g = this.glideFrom;
+    if (g) { const k = ease(1 - g.t / g.dur); out.x += g.x * k; out.y += g.y * k + Math.sin(Math.PI * k) * 1.4; out.z += g.z * k; }
+    return out;
   }
 
   // ---------------- event shots ----------------
@@ -579,7 +596,9 @@ export class CameraRig {
     // hero focus: follows fast (a teleport becomes a whip pan, not a cut),
     // except while the drop-in glide pans over from the lobby view
     this.sinceBegin = (this.sinceBegin ?? 9) + dt;
-    const fx = ch.pos.x, fy = ch.altitude + s.focusH.x * scale, fz = ch.pos.z;
+    if (this.glideFrom && (this.glideFrom.t += dt) >= this.glideFrom.dur) this.glideFrom = null;
+    const hero = this.at(ch, this._h || (this._h = new THREE.Vector3()));
+    const fx = hero.x, fy = hero.y + s.focusH.x * scale, fz = hero.z;
     const fr = Math.min(1, dt * lerp(0.15, 12, ease(this.sinceBegin / 1.9)));   // eases in from rest
     this.focus.x += (fx - this.focus.x) * fr;
     this.focus.y += (fy - this.focus.y) * Math.min(1, dt * lerp(0.15, 9, ease(this.sinceBegin / 1.9)));
@@ -622,7 +641,7 @@ export class CameraRig {
     // (during the drop-in the lens is still looking at the lobby view, so the
     // test starts from there and slides over to the hero as the pan completes)
     const wB = 1 - ease(this.sinceBegin / 2.2);
-    const hx = lerp(ch.pos.x, this.focus.x, wB), hy = lerp(ch.altitude + 1.7 * scale, this.focus.y, wB), hz = lerp(ch.pos.z, this.focus.z, wB);
+    const hx = lerp(hero.x, this.focus.x, wB), hy = lerp(hero.y + 1.7 * scale, this.focus.y, wB), hz = lerp(hero.z, this.focus.z, wB);
     // walls: pull in quickly (never see inside a building) but over a few
     // frames, never in one, so it reads as a dolly rather than a cut
     const steps = 12;

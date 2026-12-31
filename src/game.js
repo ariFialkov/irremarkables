@@ -24,7 +24,7 @@ import { superMethods, SUPERS } from './supers.js';
 import { propMethods } from './props.js';
 import { menuMethods } from './menu.js';
 import { blockMethods } from './block.js';
-import { power2Methods } from './powers2.js';
+import { power2Methods, POWERS2_T } from './powers2.js';
 import { livingMethods } from './living.js';
 
 const now = () => performance.now() / 1000;
@@ -118,7 +118,7 @@ export class Game {
     toonLights(this.world, this.renderer);
     // streamed hero models: swap anyone already wearing that look
     onAuthoredHero((suit) => {
-      const all = [this.player?.ch, this.show?.ch, ...this.bots.map((b) => b.ch)].filter(Boolean);
+      const all = [this.player?.ch, this.player?.super?.home, this.show?.ch, ...this.bots.map((b) => b.ch)].filter(Boolean);
       for (const ch of all) if (ch.arch && ch.arch.suit === suit && ch.alive !== false) ch.refreshLook();
     });
     setCharacterWorld(this.world);
@@ -415,7 +415,7 @@ export class Game {
 
     const dx = dest.x - ch.pos.x, dz = dest.z - ch.pos.z;
     const dist = Math.hypot(dx, dz);
-    let speed = (hunting ? CONFIG.HUNTER_SPEED : CONFIG.BOT_SPEED) * this.botImpulse(b, dt) * (ally ? (b.frenzy ? 1.5 : 1.3) : 1);
+    let speed = (hunting ? CONFIG.HUNTER_SPEED : CONFIG.BOT_SPEED) * this.botImpulse(b, dt) * (ally ? 1.3 : 1);
 
     // power quirks — spectacle & motion variety
     if (b.quirkCd <= 0) {
@@ -511,7 +511,7 @@ export class Game {
     const victim = b.target === 'player' ? this.player?.ch : b.target?.ch;
     if (chasing && dist < ch.combat.range && b.attackCd <= 0 && victim && samePlane(ch, victim) && !ch.attacking) {
       const mv = ch.startAttack();
-      b.attackCd = mv.duration + (ally && b.frenzy ? 0.1 : rand(0.25, 0.7));
+      b.attackCd = mv.duration + rand(0.25, 0.7);
       // face the target for the swing
       ch.yaw = Math.atan2(dx, dz);
       for (const at of mv.hits) {
@@ -551,7 +551,7 @@ export class Game {
       if (this.botBlocksBot(tgt, att)) continue;
       // a hypnotised bot fights for you: harder than it fought for itself, and its kills are yours
       const mine = h.owner === 'clone' || att.allyUntil > this.time;
-      tgt.hp -= h.damage * (h.owner === 'bot' && mine ? (att.frenzy ? 2.4 : 1.5) : 1);
+      tgt.hp -= h.damage * (h.owner === 'bot' && mine ? 1.5 : 1);
       tgt.ch.hitReaction();
       this.hitFx(tgt.ch.pos.x, 1.4 + tgt.ch.altitude, tgt.ch.pos.z, 0.8);
       if (tgt.hp <= 0) this.killBot(tgt, mine ? { byPlayer: true } : { byBot: att });
@@ -738,12 +738,13 @@ export class Game {
 
   playerHidden() {
     if (!this.player) return false;
+    if (this.player.super?.home) return true;            // in somebody else's body: nobody knows it's you
     return this.player.invisUntil > now() || (!!this.player.ch.propMesh && this.player.super?.id !== 'shapeshift');   // (nobody mistakes a car doing sixty for scenery)
   }
 
   setPlayerPower(power) {
     this.player.powerMain = power;
-    this.player.ch.setPower(power);
+    (this.player.super?.home || this.player.ch).setPower(power);   // (your own body, even if you're out of it)
     if (power.id !== 'flight') this.player.flying = false;
     if (power.id !== 'telekinesis') this.cancelTelekinesis(true);
   }
@@ -990,8 +991,9 @@ export class Game {
       }
       default: {
         // the second wave (powers2.js, living.js): each says whether it found something to do
-        used = this['power_' + power.id]?.(P, ch) === true;
-        if (!used) { ch.stopCast(); this.ui.announce('NO ONE IN REACH', { dur: 800 }); SFX.click?.(); }
+        const res = this['power_' + power.id]?.(P, ch);
+        used = res === true;
+        if (!used) { ch.stopCast(); this.ui.announce(typeof res === 'string' ? res : 'NO ONE IN REACH', { dur: 800 }); SFX.click?.(); }
         break;
       }
     }
@@ -1316,6 +1318,7 @@ export class Game {
     if (!P || !P.ch.alive || this.state !== 'playing') return;
     const t = now();
     if (t < P.invulnUntil) return;
+    if (this.mindHurt(amount)) return;              // the body you're borrowing takes it
 
     P.ch.hp -= amount;
     P.ch.hitReaction();
@@ -1998,7 +2001,8 @@ export class Game {
       const cdLeft = Math.max(0, (P.cds[main.id] || 0) - t);
       this.ui.setPowerButton(main, cdLeft / main.cooldown);
       const sup = SUPERS[main.id];
-      this.ui.setSuperButton(main, sup, Math.max(0, (P.cds['super:' + main.id] || 0) - t) / sup.cooldown);
+      if (P.super?.home) this.ui.setSuperButton(main, { name: P.super.n < POWERS2_T.mind.bodies ? 'Jump' : 'Return' }, P.super.t / POWERS2_T.mind.dur, true);
+      else this.ui.setSuperButton(main, sup, Math.max(0, (P.cds['super:' + main.id] || 0) - t) / sup.cooldown);
       this.lbTimer -= dt;
       if (this.lbTimer <= 0) {
         this.lbTimer = 0.5;
@@ -2012,6 +2016,7 @@ export class Game {
         if (P.super?.id === 'shapeshift') buffs.push({ icon: 'shapeshift', label: 'driving' });
         else if (P.ch.propMesh) buffs.push({ icon: 'shapeshift', label: 'hidden' });
         if (P.tk) buffs.push({ icon: 'telekinesis', label: 'hold' });
+        if (P.super?.home) buffs.push({ icon: 'hypnosis', label: Math.max(1, Math.ceil(POWERS2_T.mind.dur - P.super.t)) + 's' });
         if (this.stop && !this.stop.releasing) buffs.push({ icon: 'chrono', label: Math.max(1, Math.ceil(this.stop.until - this.time)) + 's' });
         if (this.fore) buffs.push({ icon: 'chrono', label: 'foresight' });
         const turned = this.bots.reduce((n, b) => n + (b.allyUntil > this.time ? 1 : 0), 0);

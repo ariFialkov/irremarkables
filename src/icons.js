@@ -95,15 +95,14 @@ const GLYPHS = {
     <ellipse cx="32" cy="27" rx="27" ry="8" fill="${l}" transform="rotate(-18 32 27)"/>
     <circle cx="32" cy="27" r="15" fill="${c}"/>
     <path d="M24 23 C27 18 33 17 37 19" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.8"/>`,
-  // a fire hydrant with eyes, up on its feet
+  // a fire hydrant up on its feet, arms out
   animation: (c, l) => `
     <path d="M22 50 L16 58 H26 Z M42 50 L48 58 H38 Z" fill="#e8413c"/>
     <path d="M18 30 L6 22 M46 30 L58 22" stroke="${l}" stroke-width="6" stroke-linecap="round" fill="none"/>
     <path d="M20 50 V22 C20 10 44 10 44 22 V50 Z" fill="${c}"/>
     <path d="M16 20 H48 V26 H16 Z" fill="${l}"/>
-    <circle cx="27" cy="34" r="4.5" fill="#fff"/><circle cx="38" cy="34" r="4.5" fill="#fff"/>
-    <circle cx="28" cy="35" r="1.6" fill="${INK}" stroke="none"/><circle cx="39" cy="35" r="1.6" fill="${INK}" stroke="none"/>
-    <path d="M27 43 C30 47 35 47 38 43" stroke="${INK}" stroke-width="2.5" stroke-linecap="round" fill="none"/>`,
+    <circle cx="32" cy="37" r="6" fill="${l}"/>
+    <path d="M32 33 V41 M28 37 H36" stroke="${INK}" stroke-width="2.5" stroke-linecap="round" fill="none"/>`,
 };
 
 function lighten(color, k = 0.45) {

@@ -132,7 +132,7 @@ export class GamepadInput {
       // a power hold that ends while a menu is open must still be released
       if ((released(B.R2) || released(B.SOUTH)) && !(down[B.R2] || down[B.SOUTH])) actions.powerUp?.();
       if (released(B.L1)) actions.blockUp?.();
-      this.navigate(dt, down, pressed, lx, ly, actions, rx);
+      this.navigate(dt, down, pressed, lx, ly, actions, rx, ry);
     }
 
     this.prev = down;
@@ -145,13 +145,15 @@ export class GamepadInput {
     const shown = (id) => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); };
     if (shown('switch-overlay')) return 'switch';
     if (shown('results')) return 'results';
+    if (shown('help')) return 'help';
     if (shown('menu')) return 'menu';
     return null;
   }
 
   candidates(screen) {
     const sel = {
-      menu: '#hero-prev, #hero-next, #bet-options .bet-chip:not(.off), #play-btn, #sound-btn',
+      menu: '#hero-prev, #hero-next, #bet-options .bet-chip:not(.off), #play-btn, #sound-btn, #help-btn',
+      help: '#help-tabs .h-tab, #help-close, #help-body button',
       switch: '#switch-grid .switch-cell:not(.disabled), #switch-cancel',
       results: '#results-btn',
     }[screen];
@@ -163,13 +165,13 @@ export class GamepadInput {
   }
 
   defaultFocus(screen, list) {
-    const pick = { menu: '#play-btn', switch: '.switch-cell:not(.disabled)', results: '#results-btn' }[screen];
+    const pick = { menu: '#play-btn', switch: '.switch-cell:not(.disabled)', results: '#results-btn', help: '.h-tab.on' }[screen];
     const el = pick && document.querySelector(pick);
     const i = el ? list.indexOf(el) : -1;
     return i >= 0 ? i : 0;
   }
 
-  navigate(dt, down, pressed, lx, ly, actions, rx = 0) {
+  navigate(dt, down, pressed, lx, ly, actions, rx = 0, ry = 0) {
     const screen = this.screen();
     const list = screen ? this.candidates(screen) : [];
     if (!list.length) { this.clearFocus(); return; }
@@ -201,6 +203,17 @@ export class GamepadInput {
     if (pressed(B.EAST)) {
       if (screen === 'switch') document.getElementById('switch-cancel')?.click();
       else if (screen === 'results') document.getElementById('results-btn')?.click();
+      else if (screen === 'help') document.getElementById('help-close')?.click();
+    }
+    if (screen === 'help') {
+      // the shoulders turn the page, the right stick scrolls it
+      const d = pressed(B.R1) ? 1 : pressed(B.L1) ? -1 : 0;
+      if (d) {
+        const on = list.findIndex((el) => el.classList.contains('h-tab') && el.classList.contains('on')), n = list.filter((el) => el.classList.contains('h-tab')).length;
+        this.focusIdx = (on + d + n) % n;
+        list[this.focusIdx]?.click();
+      }
+      if (Math.abs(ry) > 0.1) document.getElementById('help-body').scrollTop += ry * 900 * dt;
     }
     if (screen === 'switch' && pressed(B.NORTH)) actions.switch?.();   // same button closes it
     if (screen === 'menu') {

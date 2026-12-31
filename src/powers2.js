@@ -2,7 +2,8 @@
 // Gravitokinesis. (Animation, the fifth, has its own file: living.js.)
 //
 //   power          the power button            the finisher
-//   hypnosis       Turn an enemy               Mass Hypnosis   everyone near you changes sides
+//   hypnosis       Turn an enemy               Possession      leave your body and play as an enemy; again
+//                                              jumps to the next, and the one you leave drops dead
 //   sonic          Sonic beam (dazes)          Banshee         a scream: kills close, dazes wide, breaks glass
 //   chrono         Foresight (their next       Time Stop       the whole map stands still but you
 //                  four moves, shown)
@@ -38,7 +39,8 @@ export const C2 = {
 
 // how long things last (seconds of game time)
 const T = {
-  turn: 10, massTurn: 9, massR: 13,
+  turn: 10,
+  mind: { dur: 9, reach: 15, bodies: 5, hp: 70, beat: 0.45 },   // Possession
   beam: 1.7, beamLen: 17, daze: 3.6,
   screamKill: 6.5, screamDaze: 15, screamGlass: 26, screamDazeT: 5,
   stop: 5, stopIn: 0.35, stopOut: 0.5,
@@ -125,6 +127,7 @@ export const power2Methods = {
   resetPowers2() {
     const p2 = this.p2;
     if (!p2) return;
+    p2.wisp = null;
     p2.later.length = 0;
     if (this.fore) this.foreEnd();
     for (const r of p2.rings) if (r) r.visible = false;
@@ -139,7 +142,7 @@ export const power2Methods = {
     this.stop = null; this.fore = null; this.sideG = null;
     if (p2.disc) p2.disc.visible = false;
     p2.fsEl.classList.add('hidden');
-    p2.tint = 0; p2.sat = 0;
+    p2.tint = 0; p2.sat = 0; p2.mind = false;
     this.applyTint(0);
     const P = this.player;
     if (P) { P.sonicUntil = 0; if (P.ch.lean) P.ch.lean = null; }
@@ -173,6 +176,7 @@ export const power2Methods = {
   updatePowers2(dt) {
     const p2 = this.p2, P = this.player, t = this.time;
     this.p2Fx(dt);
+    if (p2.wisp && this.wispStep(p2.wisp, dt)) p2.wisp = null;
     if (P.sonicUntil > t) this.sonicBeam(P, P.ch, dt); else if (P.sonicOn) { P.sonicOn = false; P.ch.stopCast(); }
     if (this.stop) this.stopTick(dt);
     if (this.fore) this.foreTick(dt);
@@ -180,7 +184,9 @@ export const power2Methods = {
     if (this.sideG) for (const c of this.corpses) if (c.pin) c.ch.tumble += (Math.PI / 2 - c.ch.tumble) * Math.min(1, dt * 9);
 
     // the screen: cold and drained while time is stopped, a blue wash for the vision
-    const wantTint = this.stop && !this.stop.releasing ? 1 : this.fore?.phase === 'vision' ? 0.7 : 0;
+    const mind = !!P.super?.home;
+    const wantTint = this.stop && !this.stop.releasing ? 1 : this.fore?.phase === 'vision' ? 0.7 : mind ? 0.85 : 0;
+    if (wantTint) p2.mind = mind;
     const raw = this.rawDt ?? dt;
     p2.tint += (wantTint - p2.tint) * Math.min(1, raw * (wantTint > p2.tint ? 9 : 4));
     if (Math.abs(p2.tint - (p2.tintShown ?? 0)) > 0.004 || (p2.tint < 0.004 && p2.tintShown)) this.applyTint(p2.tint);
@@ -242,8 +248,9 @@ export const power2Methods = {
     p2.tintShown = k < 0.004 ? 0 : k;
     p2.tintEl.style.opacity = p2.tintShown ? String(p2.tintShown) : '0';
     p2.tintEl.classList.toggle('vision', this.fore?.phase === 'vision');
+    p2.tintEl.classList.toggle('mind', !!p2.mind);
     const g = this.atmos.grade;
-    if (g) g.uniforms.uSat.value = 1.08 - (this.fore?.phase === 'vision' ? 0.3 : 0.82) * p2.tintShown;
+    if (g) g.uniforms.uSat.value = 1.08 - (p2.mind ? 0 : this.fore?.phase === 'vision' ? 0.3 : 0.82) * p2.tintShown;
   },
 
   // ======================================================================
@@ -252,6 +259,7 @@ export const power2Methods = {
   botOverride(b, dt) {
     const ch = b.ch, t = this.time;
     if (!ch.alive) return false;
+    if (b.possessed) return true;                                 // you're in there: updatePlayer moves this one
     if (this.stop) { this.stopBot(b, dt); return true; }
     if (b.ts !== undefined) b.ts = undefined;
     if (b.side) { this.sideBot(b, dt); return true; }
@@ -303,13 +311,23 @@ export const power2Methods = {
   // ======================================================================
   isAlly(b) { return b.allyUntil > this.time; },
 
-  turn(b, dur, frenzy = false) {
-    const p2 = this.p2, ch = b.ch;
+  turn(b, dur) {
+    const ch = b.ch;
     if (b.hunter && this.director.phase === 'strike') dur *= 0.35;     // the ones who end a round don't stay turned for long
     b.allyUntil = this.time + dur;
-    b.frenzy = frenzy;
     b.target = null; b.repath = 0; b.guardUntil = 0; b.dazeUntil = 0;
     for (const h of this.pendingHits) if (h.bot === b && h.target === 'player') h.cancelled = true;
+    this.showSwirl(b);
+    ch.setOpacity(1);
+    const x = ch.pos.x, y = ch.feetY + 1.7, z = ch.pos.z;
+    this.energy.halo(x, y, z, { color: C2.hyp, size: 3.2, dur: 0.4, hdr: 1.8 });
+    this.fx.emit(x, y + 0.5, z, { count: 8, shape: 'spark', color: C2.hyp, color2: C2.hypDeep, speed: 3, life: 0.6, size: 1.2, gravity: 2, spin: 8 });
+    this.fx.ring(x, z, { color: C2.hyp, maxR: 2.6, dur: 0.4 });
+  },
+
+  // the little turning spiral over a head that isn't its own any more
+  showSwirl(b) {
+    const p2 = this.p2, ch = b.ch;
     if (!b.swirl) {
       p2.swirlMat = p2.swirlMat || new THREE.SpriteMaterial({ map: swirlTexture(), color: 0xf6b8ff, transparent: true, depthWrite: false, fog: false });
       b.swirl = new THREE.Sprite(p2.swirlMat);
@@ -319,19 +337,13 @@ export const power2Methods = {
       ch.group.add(b.swirl);
     }
     b.swirl.visible = true;
-    ch.setOpacity(1);
-    const x = ch.pos.x, y = ch.feetY + 1.7, z = ch.pos.z;
-    this.energy.halo(x, y, z, { color: C2.hyp, size: 3.2, dur: 0.4, hdr: 1.8 });
-    this.fx.emit(x, y + 0.5, z, { count: 8, shape: 'spark', color: C2.hyp, color2: C2.hypDeep, speed: 3, life: 0.6, size: 1.2, gravity: 2, spin: 8 });
-    this.fx.ring(x, z, { color: C2.hyp, maxR: 2.6, dur: 0.4 });
   },
 
   // the trance wears off: they come round groggy, and for a moment wide open
   unturn(b) {
-    const was = b.frenzy;
-    b.allyUntil = 0; b.frenzy = false; b.target = null; b.repath = 0.5;
+    b.allyUntil = 0; b.target = null; b.repath = 0.5;
     if (b.swirl) b.swirl.visible = false;
-    if (b.ch.alive) { this.poof(b.ch.pos.x, b.ch.feetY + 2.2, b.ch.pos.z, C2.hyp, C2.hypDeep, 5); this.daze(b, was ? 1.6 : 0.9); }
+    if (b.ch.alive) { this.poof(b.ch.pos.x, b.ch.feetY + 2.2, b.ch.pos.z, C2.hyp, C2.hypDeep, 5); this.daze(b, 0.9); }
   },
 
   // who a turned bot goes for: whoever is after you first, then whoever is near you
@@ -340,7 +352,7 @@ export const power2Methods = {
     b.repath = 0.45;
     b.target = null;
     if (!P?.ch.alive) return;
-    const reach = b.frenzy ? 24 : 17;
+    const reach = 17;
     let best = null, bs = 1e9;
     for (const o of this.bots) {
       if (o === b || !o.ch.alive || o.held || o.ch.frozen || this.isAlly(o)) continue;
@@ -387,38 +399,164 @@ export const power2Methods = {
     return true;
   },
 
+  // ---------------- Possession: get into somebody else's head ----------------
+  // Your mind leaves your body and jumps into an enemy. You are them: you run,
+  // block and fight in their body, with their moves, and nobody around you
+  // knows. Press the finisher again to jump to the next one; whoever you leave
+  // drops dead. Your own body waits where you left it, out of reach.
+  //
+  // It really is their character you're driving: P.ch points at the host's
+  // Character for the duration (so nothing pops), S.home is your own.
+
+  // the next head to get into: ahead of you for choice, near rather than far
+  mindTarget(ch, dir) {
+    const fx = Math.sin(dir), fz = Math.cos(dir);
+    let best = null, bs = 1e9;
+    for (const b of this.bots) {
+      if (!b.ch.alive || b.held || b.ch.frozen || Math.abs(b.ch.feetY - ch.feetY) > 6) continue;
+      const dx = b.ch.pos.x - ch.pos.x, dz = b.ch.pos.z - ch.pos.z, d = Math.hypot(dx, dz);
+      if (d > T.mind.reach) continue;
+      const s = d * (1.6 - (dx * fx + dz * fz) / (d || 1));
+      if (s < bs) { bs = s; best = b; }
+    }
+    return best;
+  },
+
   super_hypnosis(P, ch, t) {
-    const x = ch.pos.x, z = ch.pos.z;
-    const pool = this.bots.filter((b) => b.ch.alive && !b.held && Math.hypot(b.ch.pos.x - x, b.ch.pos.z - z) < T.massR && Math.abs(b.ch.altitude - ch.altitude) < 6);
-    if (!pool.length) return false;
-    const gy = this.world.groundHeightAt(x, z), e = this.energy;
-    ch.cast('hypnosis', true);
-    SFX.hypno(); SFX.worldshift();
-    P.super = { id: 'hypnosis', t: 0, dur: 1.0, x, z, pool, done: new Set(), plant: true };
-    P.invulnUntil = Math.max(P.invulnUntil, t + 1.1);
-    // the spiral itself, turning on the street under everyone
-    this.spiralDisc(x, gy, z, T.massR);
-    e.dome(x, gy, z, { color: C2.hyp, radius: T.massR, dur: 0.7, hdr: 1.3 });
-    e.halo(x, ch.feetY + 1.6, z, { color: C2.hyp, size: 8, dur: 0.6, hdr: 1.8 });
-    e.impactLines(0.7, { color: 0xf3c4ff, ink: 0.3 });
-    for (let i = 0; i < 3; i++) this.fx.ring(x, z, { color: i === 1 ? 0xffffff : C2.hyp, maxR: T.massR * (1 - i * 0.14), dur: 0.6 + i * 0.12 });
-    this.atmos.flash(x, ch.feetY + 2, z, C2.hyp, 28, 0.8, 24);
+    const b = this.mindTarget(ch, P.moveDir ?? ch.yaw);
+    if (!b) return false;
+    P.super = { id: 'hypnosis', t: 0, home: ch, host: null, n: 0, plant: true, fly: null };
+    ch.vel.set(0, 0, 0); ch.guard(false); ch.backward = false;
+    ch.yaw = Math.atan2(b.ch.pos.x - ch.pos.x, b.ch.pos.z - ch.pos.z);
+    ch.cast('hypnosis', true);                       // it stands there with its hand out until you're back
+    const gy = this.world.groundHeightAt(ch.pos.x, ch.pos.z);
+    this.spiralDisc(ch.pos.x, gy, ch.pos.z, 3.2, T.mind.dur);
+    this.energy.impactLines(0.7, { color: 0xf3c4ff, ink: 0.3 });
     this.atmos.impactFrame(C2.hyp);
     this.atmos.kickFringe(0.035);
-    this.fx.addShake(0.4);
-    this.superCrane(0.9, 11.5, 0.8);
+    P.invulnUntil = Math.max(P.invulnUntil, t + 0.6);
+    this.possess(b);
+    this.hint('mind', 'FINISHER AGAIN: JUMP TO THE NEXT MIND');
     return true;
   },
-  tick_hypnosis(S, P, ch) {
-    const R = T.massR * ease(S.t / 0.6);
-    for (const b of S.pool) {
-      if (S.done.has(b) || !b.ch.alive || b.held) continue;
-      if (Math.hypot(b.ch.pos.x - S.x, b.ch.pos.z - S.z) > R + 0.5) continue;
-      S.done.add(b);
-      this.turn(b, T.massTurn + rand(-0.4, 0.4), true);
+
+  // the button again while you're in someone: on to the next, or home if there isn't one
+  mindJump() {
+    const P = this.player, S = P.super;
+    if (S.fly || S.t - S.at < T.mind.beat) return;
+    const b = S.n < T.mind.bodies ? this.mindTarget(P.ch, P.moveDir ?? P.ch.yaw) : null;
+    if (b) this.possess(b); else this.mindHome();
+  },
+
+  // take the controls of a body: everything that was happening to the last one stops
+  mindSwap(ch) {
+    const P = this.player, from = P.ch, S = P.super;
+    from.vel.set(0, 0, 0); from.guard(false); from.rootScale = 1; from.dive = false;
+    P.assist = P.hop = P.lastTarget = null;
+    P.attackBuf = 0; P.stunUntil = 0; P.kbx = P.kbz = 0; P.blocking = false; P.meteor = null;
+    for (const h of this.pendingHits) if (h.owner === 'player') h.cancelled = true;
+    P.ch = ch;
+    ch.hp = from.hp; ch.maxHp = from.maxHp;
+    // the lens flies across with you, along the same arc as the light
+    const d = from.pos.distanceTo(ch.pos), dur = clamp(d / 36, 0.34, 0.8);
+    S.fly = { t: 0, dur, x0: from.pos.x, y0: from.feetY + 1.5, z0: from.pos.z, x1: ch.pos.x, y1: ch.feetY + 1.5, z1: ch.pos.z };
+    S.plant = true;
+    this.cam.glide(from, ch, dur);
+    SFX.hypno(); SFX.teleport();
+    this.energy.halo(from.pos.x, from.feetY + 1.6, from.pos.z, { color: C2.hyp, size: 3, dur: 0.3, hdr: 1.8 });
+  },
+
+  possess(b) {
+    const P = this.player, S = P.super, last = S.host;
+    for (let i = this.pendingHits.length - 1; i >= 0; i--) if (this.pendingHits[i].bot === b) this.pendingHits.splice(i, 1)[0].cancelled = true;
+    b.held = b.possessed = true;
+    b.allyUntil = b.dazeUntil = b.openUntil = b.guardUntil = 0;
+    b.target = null; b.kbx = b.kbz = 0;
+    b.ch.flying = false;
+    if (b.ch.label) b.ch.label.visible = false;
+    b.ch.hitReaction(true);                           // a jolt as you arrive
+    this.mindSwap(b.ch);
+    if (P.enlargeUntil > now()) b.ch.scaleTarget = Math.max(b.ch.scaleTarget, 2.3);
+    this.showSwirl(b);
+    S.host = b; S.n++; S.at = S.t; S.hp = T.mind.hp;
+    P.invulnUntil = Math.max(P.invulnUntil, now() + S.fly.dur + 0.35);
+    // whoever was after you is suddenly after nobody
+    for (const o of this.bots) if (o.target === 'player' && !(o.hunter && this.director.phase === 'strike')) { o.target = null; o.repath = Math.max(o.repath, 0.8); }
+    if (last) this.mindDrop(last, true);
+  },
+
+  // let go of a body. kill: it drops where it stands
+  mindDrop(b, kill) {
+    b.held = b.possessed = false;
+    if (b.swirl) b.swirl.visible = false;
+    if (b.ch.label) b.ch.label.visible = true;
+    b.ch.setOpacity(1);
+    b.ch.hp = b.ch.maxHp = CONFIG.PLAYER_HP;
+    if (kill && b.ch.alive) {
+      this.fx.emit(b.ch.pos.x, b.ch.feetY + 1.9, b.ch.pos.z, { count: 10, shape: 'spark', color: C2.hyp, color2: C2.hypDeep, speed: 4, life: 0.8, size: 1.3, gravity: 2, spin: 9 });
+      this.killBot(b, { byPlayer: true, noCam: true });
     }
-    if (S.t < S.dur) return false;
-    ch.stopCast();
+  },
+
+  // back into your own body
+  mindHome(quiet = false) {
+    const P = this.player, S = P?.super;
+    if (!S?.home) return;
+    const b = S.host, home = S.home;
+    if (quiet) {
+      P.ch = home;
+      if (b) { home.hp = b.ch.hp; this.mindDrop(b, false); }
+    } else {
+      this.mindSwap(home);
+      P.invulnUntil = Math.max(P.invulnUntil, now() + S.fly.dur + 0.8);
+      if (b) this.mindDrop(b, true);
+      this.p2.wisp = S.fly;                           // the light finishes its trip on its own
+    }
+    if (P.enlargeUntil <= now()) home.scaleTarget = 1;
+    home.stopCast();
+    if (this.p2.disc) this.p2.disc.visible = false;
+    P.super = null;
+  },
+
+  // the host takes the blows for you; too many and you're thrown out of them. True when it did
+  mindHurt(amount) {
+    const P = this.player, S = P.super;
+    if (!S?.home || !S.host) return false;
+    const ch = P.ch;
+    S.hp -= amount;
+    ch.hitReaction();
+    SFX.hurt();
+    this.fx.addShake(0.2);
+    this.fx.burst(ch.pos.x, ch.feetY + 1.4, ch.pos.z, { color: C2.hyp, size: 1.3 });
+    if (S.hp <= 0) this.mindHome();
+    return true;
+  },
+
+  tick_hypnosis(S, P, ch, dt) {
+    // your own body, hovering in its trance
+    const h = S.home;
+    h.altitude += (0.5 + Math.sin(this.time * 2) * 0.08 - h.altitude) * Math.min(1, dt * 3);
+    h.vel.set(0, 0, 0);
+    h.update(dt, this.time);
+    if (Math.random() < dt * 9) this.fx.emit(h.pos.x + rand(-0.6, 0.6), h.feetY - 0.1, h.pos.z + rand(-0.6, 0.6), { count: 1, shape: 'spark', color: C2.hyp, color2: C2.hypDeep, speed: 0.5, life: 0.8, size: 1.0, gravity: 3, spin: 6 });
+    if (S.fly) { if (this.wispStep(S.fly, dt)) { S.fly = null; S.plant = false; } }
+    if (S.t >= T.mind.dur) this.mindHome();
+    return false;                                     // (mindHome ends the move itself)
+  },
+
+  // the mind in flight: a knot of light on an arc. True once it has landed
+  wispStep(w, dt) {
+    w.t += dt;
+    const k = smooth(w.t / w.dur), up = Math.sin(Math.PI * k) * 1.6;
+    const x = w.x0 + (w.x1 - w.x0) * k, y = w.y0 + (w.y1 - w.y0) * k + up, z = w.z0 + (w.z1 - w.z0) * k;
+    for (let i = 0; i < 2; i++) {
+      const a = w.t * 34 + i * Math.PI;
+      this.energy.trail('mind' + i, x + Math.cos(a) * 0.28, y + Math.sin(a) * 0.28, z, { color: i ? 0xf6b8ff : C2.hyp, width: 0.2, life: 0.3 });
+    }
+    if (w.t < w.dur) return false;
+    this.energy.halo(w.x1, w.y1, w.z1, { color: C2.hyp, size: 3.4, dur: 0.35, hdr: 1.8 });
+    this.fx.ring(w.x1, w.z1, { color: C2.hyp, maxR: 2.8, dur: 0.4 });
+    this.atmos.flash(w.x1, w.y1, w.z1, C2.hyp, 14, 0.4, 12);
     return true;
   },
 

@@ -40,6 +40,7 @@
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path class="waves" d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </button>
         </div>
+        <button id="help-btn" class="m-help" aria-label="How to play">?</button>
       </header>
 
       <button id="hero-prev" class="m-arrow prev" aria-label="Previous hero"><svg viewBox="0 0 40 64" aria-hidden="true"><path d="M30 6 L8 32 L30 58"/></svg></button>
@@ -125,6 +126,15 @@
       <div class="overlay-title">SWITCH POWER <span id="switch-left-label"></span></div>
       <div class="switch-grid" id="switch-grid"></div>
       <button id="switch-cancel" class="pill-btn">CANCEL</button>
+    </div>
+
+    <!-- ===================== HELP (src/help.js) ===================== -->
+    <div id="help" class="screen overlay help hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
+      <div class="h-card">
+        <header class="h-head"><h2 id="help-title">HOW TO PLAY</h2><button id="help-close" class="h-close" aria-label="Close">&times;</button></header>
+        <nav class="h-tabs" id="help-tabs" role="tablist"></nav>
+        <div class="h-body" id="help-body"></div>
+      </div>
     </div>
 
     <!-- ===================== PLATFORM ERROR ===================== -->

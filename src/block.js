@@ -75,7 +75,7 @@ export const blockMethods = {
       P.kbx *= k; P.kbz *= k;
       if (Math.abs(P.kbx) + Math.abs(P.kbz) < 0.2) P.kbx = P.kbz = 0;
     }
-    let can = P.blockHeld && t >= (P.stunUntil || 0) && !P.super && !P.tk && !P.meteor && !ch.propMesh && !P.flying && ch.altitude < 0.6;
+    let can = P.blockHeld && t >= (P.stunUntil || 0) && (!P.super || P.super.home) && !P.tk && !P.meteor && !ch.propMesh && !P.flying && ch.altitude < 0.6;
     if (can && ch.anim.over) {
       // a flinch or the tail of a swing gives way to the guard; a swing that
       // hasn't landed yet, or a combo you've queued, comes first

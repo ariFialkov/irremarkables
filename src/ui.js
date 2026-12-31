@@ -3,6 +3,7 @@ import { POWERS } from './powers.js';
 import { buffIcon, powerIcon, LOCK_ICON } from './icons.js';
 import { SFX } from './audio.js';
 import { SUPERS } from './supers.js';
+import { HelpPanel } from './help.js';
 
 const $ = (id) => document.getElementById(id);
 const hex = (c) => '#' + c.toString(16).padStart(6, '0');
@@ -97,12 +98,13 @@ export class UI {
     });
     window.addEventListener('pointercancel', () => { sx = null; });
 
+    this.help = new HelpPanel(this);
     this.renderHero(0);
     this.setPlayBusy(true, 'CONNECTING…');
   }
 
   get menuOpen() {
-    return !this.menu.classList.contains('hidden') && $('fatal').classList.contains('hidden') && this.results.classList.contains('hidden');
+    return !this.menu.classList.contains('hidden') && $('fatal').classList.contains('hidden') && this.results.classList.contains('hidden') && !this.help?.isOpen;
   }
   get power() { return POWERS[this.powerIndex]; }
   isLocked(pw) { return !!pw.rare && !this.rareUnlocked.has(pw.id); }
@@ -322,16 +324,17 @@ export class UI {
   }
 
   // the finisher: same icon in gold, its move name underneath, its own cooldown
-  setSuperButton(power, sup, cooldownFrac) {
-    if (this.superFor !== power.id) {
-      this.superFor = power.id;
+  // live: the button does something right now, whatever the ring shows (time left)
+  setSuperButton(power, sup, cooldownFrac, live = false) {
+    if (this.superFor !== power.id + sup.name) {
+      this.superFor = power.id + sup.name;
       $('super-icon').innerHTML = powerIcon(power.id, '100%');
       $('super-name').textContent = sup.name.toUpperCase();
     }
     $('super-circle').style.strokeDashoffset = String(289 * cooldownFrac);
     const btn = $('super-btn');
-    btn.classList.toggle('oncd', cooldownFrac > 0.02);
-    btn.classList.toggle('ready', cooldownFrac <= 0.02);
+    btn.classList.toggle('oncd', !live && cooldownFrac > 0.02);
+    btn.classList.toggle('ready', live || cooldownFrac <= 0.02);
   }
 
   setSwitches(n) { $('switch-count').textContent = n; }

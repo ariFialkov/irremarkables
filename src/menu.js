@@ -345,7 +345,7 @@ const ACTS = {
   },
   animation: {
     // the hydrant beside them wakes up, stretches its legs, throws a punch, and sits back down
-    dur: 4.0, shot: 'stage',
+    dur: 4.6, shot: 'stage',
     start(g, M, ch) {
       ch.cast('animation');
       const kind = pick(['hydrant', 'bin', 'mailbox']);
@@ -357,15 +357,14 @@ const ACTS = {
       this.lp = lp; this.hit = false;
       SFX.play('wake', 0.6);
       g.energy.bolt(M.pos.x, ch.groundY + 1.4, M.pos.z, x, ch.groundY + 0.7, z, { color: 0x5fe04a, width: 0.24, dur: 0.35, jag: 0.25 });
-      g.energy.halo(x, ch.groundY + 0.6, z, { color: 0x5fe04a, size: 2.6, dur: 0.35, hdr: 1.7 });
       g.fx.ring(x, z, { color: 0x5fe04a, maxR: 2.6, dur: 0.4 });
       g.fx.emit(x, ch.groundY + 0.7, z, { count: 8, shape: 'spark', color: 0x5fe04a, color2: 0xffffff, speed: 5, life: 0.5, size: 1.2, spin: 8 });
     },
     tick(g, M, ch, t, dt) {
       const lp = this.lp; if (!lp) return;
-      lp.speed = t > 0.9 && t < 2.2 ? 7 : 0;                       // a jog on the spot
-      if (t > 2.5 && !this.hit) { this.hit = true; lp.atk = { t: 0, dur: 0.5, arm: 0 }; }
-      if (t > 3.3) lp.awake = false;
+      lp.speed = t > 1.2 && t < 2.5 ? 7 : 0;                       // a jog on the spot
+      if (t > 2.8 && !this.hit) { this.hit = true; lp.atk = { t: 0, dur: 0.5, arm: 0 }; }
+      if (t > 3.7) lp.awake = false;
       lp.pose(dt, g.time);
     },
     end(g) {

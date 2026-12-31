@@ -403,6 +403,11 @@ function vnoise(x, z, seed) {
 
 // ---------------------------------------------------------------------------
 
+// street and yard dressing the Animation power can wake, by model
+const WAKEABLE = {
+  'tree-round': 'tree', 'tree-tall': 'tree', lamppost: 'lamppost', mailbox: 'mailbox', bush: 'bush',
+  hedge: 'hedge', fence: 'fence', flowers: 'flowers', shed: 'shed',
+};
 const NO_INK_PROPS = new Set(['acunit', 'flowers', 'fence', 'hedge', 'mailbox', 'planter']);
 
 export class World {
@@ -604,6 +609,7 @@ export class World {
 
   disposeChunk(chunk) {
     this.onChunkGone?.(chunk);
+    chunk.gone = true;
     for (const l of chunk.liftables) {
       if (!l.alive) continue;
       if (l.busy) {
@@ -669,6 +675,7 @@ export class World {
     // authored static dressing (trees, shrubs, lamps): one merged mesh per
     // model per chunk, sharing a material, so a street of trees is one draw
     const dressing = []; // small merged props: hidden in far chunks (fogged out anyway)
+    const dress = [];    // ...and which one is where in each merged mesh, so one can be lifted out (takeDressing)
     for (const [id, mats] of Object.entries(vc.inst)) {
       const a = AUTHORED.props[id];
       if (!a || !mats.length) continue;
@@ -678,6 +685,8 @@ export class World {
       // small dressing reads fine without ink and would double its triangles
       if (NO_INK_PROPS.has(id)) mesh.userData.noOutline = true;
       geos.forEach((g) => g.dispose());
+      const n = a.geo.attributes.position.count;
+      if (WAKEABLE[id]) mats.forEach((m, i) => dress.push({ type: WAKEABLE[id], id, x: m.elements[12], y: m.elements[13], z: m.elements[14], m, src: mesh, start: i * n, count: n, mesh: null, alive: true, busy: false, dress: true }));
       vc.extra.push(mesh);
       dressing.push(mesh);
     }
@@ -702,7 +711,9 @@ export class World {
     }
 
     this.root.add(group);
-    return { cx, cz, theme, group, colliders, platforms, liftables, dressing, occluders: vc.occ };
+    const chunk = { cx, cz, theme, group, colliders, platforms, liftables, dressing, dress, occluders: vc.occ };
+    for (const d of dress) d.chunk = chunk;
+    return chunk;
   }
 
   buildSuburbBlock(ox, oz, vc, liftables, addCollider, addPlatform) {
@@ -1298,6 +1309,60 @@ export class World {
       }
     }
     return out;
+  }
+
+  // everything standing on the street or in the yards that could be woken
+  // (Animation): the loose props, and the dressing baked into the block's meshes
+  wakeablesNear(pos, maxR) {
+    const out = this.liftablesNear(pos, maxR);
+    const cx = Math.round(pos.x / PITCH), cz = Math.round(pos.z / PITCH);
+    for (let ix = cx - 1; ix <= cx + 1; ix++) for (let iz = cz - 1; iz <= cz + 1; iz++) {
+      for (const l of this.chunks.get(ix + ':' + iz)?.dress || []) {
+        if (l.busy) continue;
+        const d = Math.hypot(l.x - pos.x, l.z - pos.z);
+        if (d < maxR) out.push({ l, d });
+      }
+    }
+    return out.sort((a, b) => a.d - b.d);
+  }
+
+  // Lift one piece of dressing out of its block's merged mesh as a mesh of its
+  // own, standing exactly where it stood (same geometry, same material). The
+  // baked copy is folded away under the street, and what it blocked is cleared.
+  takeDressing(d) {
+    if (!d.mesh) {
+      const pos = d.src.geometry.attributes.position, x = d.x, z = d.z;
+      for (let i = d.start; i < d.start + d.count; i++) pos.setXYZ(i, x, -60, z);
+      pos.needsUpdate = true;
+      const m = d.mesh = new THREE.Mesh(AUTHORED.props[d.id].geo, this.authoredMat(d.id));
+      m.matrixAutoUpdate = true;
+      d.m.decompose(m.position, m.quaternion, m.scale);
+      m.rotation.set(0, Math.atan2(d.m.elements[8], d.m.elements[10]), 0);
+      m.castShadow = m.receiveShadow = RUNTIME.shadows;
+      m.userData.shared = true;
+      if (NO_INK_PROPS.has(d.id)) m.userData.noOutline = true;
+      d.chunk.group.add(m);
+      d.chunk.dressing.push(m);
+    }
+    const ch = d.chunk, at = (o) => Math.abs(o.x - d.x) < 0.4 && Math.abs(o.z - d.z) < 0.05;
+    const c = ch.colliders.findIndex((o) => o.hw < 1.6 && at(o));
+    if (c >= 0) { d.col = ch.colliders.splice(c, 1)[0]; this._near?.clear(); }
+    const k = (ch.occluders || []).findIndex(at);
+    if (k >= 0) d.occ = ch.occluders.splice(k, 1)[0];
+    return d.mesh;
+  }
+
+  // ...and set it down again, wherever it ended up. False if its block is gone.
+  putDressing(d, x, z, yaw) {
+    if (d.chunk.gone) return false;
+    const y = this.groundHeightAt(x, z);
+    d.chunk.group.add(d.mesh);
+    d.mesh.position.set(x, y, z);
+    d.mesh.rotation.set(0, yaw, 0);
+    if (d.col) { d.chunk.colliders.push({ ...d.col, x, z }); d.col = null; this._near?.clear(); }
+    if (d.occ) { d.chunk.occluders.push({ ...d.occ, x, z }); d.occ = null; }
+    d.x = x; d.y = y; d.z = z;
+    return true;
   }
 
   removeLiftable(l) {

@@ -34,7 +34,7 @@ export const combatMethods = {
   playerAttack() {
     if (this.state !== 'playing' || !this.player?.ch.alive) return;
     const P = this.player, ch = P.ch;
-    if (P.super) return;                               // mid finishing move
+    if (P.super && (!P.super.home || P.super.plant)) return;     // mid finishing move (in someone else's body you fight as them)
     if (P.stunUntil > this.time) { P.attackBuf = P.stunUntil + 0.3; return; }   // parried: it'll come once you're steady
     if (P.fireballArmed) { if (P.moveDir != null) ch.yaw = P.moveDir; this.launchFireball(); return; }
     // mid-swing: remember the press and chain it when this blow has landed
@@ -122,7 +122,7 @@ export const combatMethods = {
   // every frame of play: chain buffered attacks, steer the assisted strike
   updateMelee(dt) {
     const P = this.player, ch = P.ch;
-    if (P.attackBuf > this.time && !P.super && !(P.stunUntil > this.time) && (!ch.attacking || ch.canChain)) {
+    if (P.attackBuf > this.time && (!P.super || P.super.home) && !(P.stunUntil > this.time) && (!ch.attacking || ch.canChain)) {
       const chain = ch.attacking;
       P.attackBuf = 0;
       this.beginPlayerAttack(chain);
@@ -222,6 +222,7 @@ export const combatMethods = {
       if (guard === 'blocked') { P.lastTarget = b; continue; }
 
       let dmg = h.damage * (h.fin ? 1.55 : 1) * (open ? 1.6 : 1);   // a parried or broken foe takes a counter
+      if (P.super?.home) dmg *= 1.7;                 // it isn't your body: you don't hold back
       if (h.fin && id === 'xray') dmg *= 2;          // x-ray: the finisher finds the weak point
       b.hp -= dmg;
       // the blow knocks them out of whatever they were doing (the hunters who

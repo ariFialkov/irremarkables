@@ -15,11 +15,11 @@
 //   shapeshift    Road Rage       become a car and drive it: six seconds of running people down
 //
 // and the second wave, which live in powers2.js (the first four) and living.js:
-//   hypnosis      Mass Hypnosis   everyone near you changes sides for a while
+//   hypnosis      Possession      play as an enemy, jump to the next, drop the ones you leave
 //   sonic         Banshee         a scream: kills close, dazes wide, breaks every window
 //   chrono        Time Stop       five seconds in which only you move
 //   gravity       Sidewinder      down is sideways: everyone falls into the nearest wall
-//   animation     Street Party    the props around you get up and fight
+//   animation     Street Party    everything standing around you gets up and fights
 //
 // These are methods of Game (installed onto its prototype by game.js).
 import * as THREE from 'three';
@@ -41,7 +41,7 @@ export const SUPERS = {
   shapeshift: { name: 'Road Rage', cooldown: 24 },
   duplication: { name: 'The Mob', cooldown: 22 },
   // (these five live in powers2.js and living.js)
-  hypnosis: { name: 'Mass Hypnosis', cooldown: 22 },
+  hypnosis: { name: 'Possession', cooldown: 24 },
   sonic: { name: 'Banshee', cooldown: 18 },
   chrono: { name: 'Time Stop', cooldown: 24 },
   gravity: { name: 'Sidewinder', cooldown: 22 },
@@ -69,6 +69,7 @@ export const superMethods = {
     const P = this.player, ch = P.ch, t = now();
     // already driving: the button again climbs back out
     if (P.super?.id === 'shapeshift') { if (P.super.t > CAR.in) P.super.t = Math.max(P.super.t, CAR.in + CAR.drive); return; }
+    if (P.super?.home) { this.mindJump(); return; }        // in someone's head: on to the next one
     if (P.super || P.meteor || P.tk) return;
     const id = P.powerMain.id, def = SUPERS[id];
     if ((P.cds['super:' + id] || 0) > t) return;
@@ -839,6 +840,7 @@ export const superMethods = {
     if (P.super?.id === 'telekinesis') this.dropMaelstrom(P.super);
     if (P.super?.id === 'shapeshift') this.carEnd(P.super, P.ch);
     if (P.super?.id === 'gravity') for (const p of P.super.props) if (!p.done && p.l.alive) { p.l.busy = false; p.l.mesh.rotation.z = 0; p.l.mesh.position.y = p.l.baseY ?? 0; }
+    if (P.super?.home) this.mindHome(true);
     if (P.super) P.ch.stopCast();
     this.resetPowers2();
     P.super = null;

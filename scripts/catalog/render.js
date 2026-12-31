@@ -429,7 +429,7 @@ export const CATEGORIES = [
   { id: 'buildings', name: 'Buildings', blurb: 'Suburban houses and downtown towers, built per city block.' },
   { id: 'liftables', name: 'Liftable props', blurb: 'Props telekinesis can pick up and throw.' },
   { id: 'props', name: 'Street & yard props', blurb: 'Static dressing placed around lots and plazas.' },
-  { id: 'living', name: 'Living props', blurb: 'Street props brought to life by the Animation power: the same props with cartoon arms, legs in sneakers, and eyes.' },
+  { id: 'living', name: 'Living props', blurb: 'Street props brought to life by the Animation power: the same props with cartoon arms and legs in sneakers (no faces).' },
   { id: 'environment', name: 'Environment', blurb: 'Whole blocks, ground tiles and the sky.' },
   { id: 'collectibles', name: 'Collectibles', blurb: 'Tokens, pills and potions that spawn around the player.' },
   { id: 'effects', name: 'Effects', blurb: 'Particles, rings, overlays and impact text.' },
@@ -768,39 +768,48 @@ const LIVING_INFO = {
   hydrant: ['Living fire hydrant', 'The fire hydrant up on two legs, fists raised.'],
   bin: ['Living trash bin', 'The trash bin with arms and legs; the lid stays on.'],
   mailbox: ['Living mailbox', 'The mailbox on its post, with legs under the post and arms on the box.'],
-  bush: ['Living bush', 'The bush on short legs, eyes in the leaves.'],
+  bush: ['Living bush', 'The bush on short legs, gloves out of the leaves.'],
   bench: ['Living park bench', 'The bench carried on four legs (a pair at each end), with arms at the front.'],
-  tree: ['Living tree', 'The small tree: legs under the trunk, arms and eyes on the trunk below the canopy.'],
-  lamppost: ['Living street lamp', 'The street lamp: all pole, with arms and eyes at shoulder height.'],
-  car: ['Living car', 'The parked car on four legs, arms by the front wheels, eyes on the windscreen.'],
+  tree: ['Living tree', 'The small tree: legs and arms on the trunk, below the canopy.'],
+  lamppost: ['Living street lamp', 'The street lamp: all pole, with arms at shoulder height.'],
+  car: ['Living car', 'The parked car on four legs, arms by the front wheels.'],
+  hedge: ['Living hedge', 'One 3 m length of hedge, up on two legs.'],
+  fence: ['Living picket fence', 'One 4 m run of fence, striding along on two legs.'],
+  flowers: ['Living flower bed', 'The flower bed, soil and all, on two short legs.'],
+  shed: ['Living garden shed', 'The whole garden shed on two sturdy legs.'],
+};
+// what each stands on the street as (world.makePropMesh doesn't build these from their models)
+const livingMesh = (kind) => {
+  if (!['hedge', 'fence', 'flowers', 'shed', 'mailbox'].includes(kind) || !AUTHORED.props[kind]) return world.makePropMesh(kind);
+  const m = new THREE.Mesh(AUTHORED.props[kind].geo, world.authoredMat(kind));
+  if (NO_INK.has(kind)) m.userData.noOutline = true;
+  return m;
 };
 for (const kind of Object.keys(LIVING)) {
   const K = LIVING[kind], [name, desc] = LIVING_INFO[kind];
   add({
     id: `living-${kind}`, name, category: 'living', sub: 'Animation power', tags: ['living', 'animation', kind, 'sneakers', 'limbs', 'ally'],
-    desc: desc + ' Woken by the Animation power (one as a sidekick on the power button, every prop nearby on the finisher); it runs, punches and grabs, then folds its limbs away and is an ordinary prop again.',
+    desc: desc + ' Woken by the Animation power (the nearest one as a sidekick on the power button, everything nearby on the finisher); it runs, punches and grabs, then folds its limbs away and is an ordinary prop again.',
     sizeNote: 'Standing, limbs out; the prop body is the standard prop, raised on the legs',
-    variants: 'The prop body takes whatever colourway the prop on the street had. Limbs are always the same: black rubber-hose arms and legs, white gloves, red sneakers with white soles, toe caps and laces, white eyes with a black scowl.',
+    variants: 'The prop body takes whatever colourway the prop on the street had. Limbs are always the same: black rubber-hose arms and legs, white gloves, red sneakers with white soles, toe caps and laces. No face.',
     notes: [
-      'The body is the unchanged prop mesh (the reference to reskin is the matching entry under Liftable props / Street & yard props). Only the limbs and face are new.',
-      'Limbs are separate rigid pieces on pivots, posed in code (no skeleton, no clips): per leg a hip and a knee (the shin, sock and sneaker are one piece), per arm a shoulder and an elbow (the forearm, cuff and glove are one piece), plus whites, pupils and brows.',
+      'The body is the unchanged prop mesh (the reference to reskin is the matching entry under Liftable props / Street & yard props). Only the limbs are new.',
+      'Limbs are separate rigid pieces on pivots, posed in code (no skeleton, no clips): per leg a hip and a knee (the shin, sock and sneaker are one piece), per arm a shoulder and an elbow (the forearm, cuff and glove are one piece).',
       'A reskin can replace any piece as long as its pivot stays put: thigh and upper arm hang down from their origin; shin and forearm hang down from the knee / elbow at the end of them; the sneaker points along +Z.',
-      'Where the limbs attach is measured on the mesh when it wakes (shoulders and eyes are found on its surface at the heights below), so a reshaped prop still gets them in the right place.',
-      'Animations, all procedural: sprout (limbs and eyes grow out with an overshoot, the body rises on the legs), idle bounce, run cycle (legs, pumping arms, lean, bob), punch (wind-up, throw, recover), grab (both arms forward), flinch (squash), blink, fold away.',
-      kind === 'car' || kind === 'bench' ? 'A long prop: it gets a pair of legs at each end and gallops (the pairs are half a stride apart).' : 'Two legs, half a stride apart.',
+      'Where the limbs attach is measured on the mesh when it wakes (shoulders on its surface at the height below, legs at its base or trunk), so a reshaped prop still gets them in the right place.',
+      'Animations, all procedural: getting up (about a second: it rocks, the legs grow out and lift it, then the arms), idle bounce, run cycle (legs, pumping arms, lean, bob), punch (wind-up, throw, recover), grab (both arms forward), flinch (squash), fold away.',
+      kind === 'car' ? 'A long prop: it gets a pair of legs at each end and gallops (the pairs are half a stride apart).' : 'Two legs, half a stride apart.',
     ],
     source: [{ file: 'src/living.js', symbol: 'LivingProp' }, { file: 'src/living.js', symbol: 'LIVING' }, { file: 'src/world.js', symbol: 'propGeos' }],
     rows: [
       ['Leg length', `${K.leg} m`], ['Arm length', `${K.arm} m`],
       ['Shoulder height', `${Math.round(K.shY * 100)}% of the prop's height${K.maxSh ? ` (at most ${K.maxSh} m)` : ''}`],
-      ['Eye height', `${Math.round(K.eyeY * 100)}% of the prop's height${K.maxEye ? ` (at most ${K.maxEye} m)` : ''}`],
-      ['Eye size', `${K.eye} m`],
       ['In a fight', `runs at ${K.speed} m/s · ${K.hit} damage a punch · takes ${K.hp} blows before it goes back to sleep`],
     ],
-    swatches: [{ label: 'Limbs', items: [['Rubber hose', 0x1d1b24], ['Sneaker', 0xe8413c], ['Glove, sole, eyes', 0xffffff]] }],
+    swatches: [{ label: 'Limbs', items: [['Rubber hose', 0x1d1b24], ['Sneaker', 0xe8413c], ['Glove, sole', 0xffffff]] }],
     async build() {
       const mk = (run, ph, punch) => {
-        const lp = new LivingProp(world.makePropMesh(kind), kind, world.vcMat).still(run, ph);
+        const lp = new LivingProp(livingMesh(kind), kind, world.vcMat).still(run, ph);
         if (punch) { lp.atk = { t: 0, dur: 0.5, arm: 1 }; lp.pose(0.26, 0); }
         return lp.root;
       };
