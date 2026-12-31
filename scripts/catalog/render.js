@@ -794,13 +794,14 @@ for (const kind of Object.keys(LIVING)) {
     variants: 'The prop body takes whatever colourway the prop on the street had. Limbs are always the same: black rubber-hose arms and legs, white gloves, red sneakers with white soles, toe caps and laces. No face.',
     notes: [
       'The body is the unchanged prop mesh (the reference to reskin is the matching entry under Liftable props / Street & yard props). Only the limbs are new.',
-      'Limbs are separate rigid pieces on pivots, posed in code (no skeleton, no clips): per leg a hip and a knee (the shin, sock and sneaker are one piece), per arm a shoulder and an elbow (the forearm, cuff and glove are one piece).',
+      'Limbs are separate rigid pieces on pivots, posed in code (no skeleton of their own): per leg a hip and a knee (the shin, sock and sneaker are one piece), per arm a shoulder and an elbow (the forearm, cuff and glove are one piece).',
       'A reskin can replace any piece as long as its pivot stays put: thigh and upper arm hang down from their origin; shin and forearm hang down from the knee / elbow at the end of them; the sneaker points along +Z.',
       'Where the limbs attach is measured on the mesh when it wakes (shoulders on its surface at the height below, legs at its base or trunk), so a reshaped prop still gets them in the right place.',
-      'Animations, all procedural: getting up (about a second: it rocks, the legs grow out and lift it, then the arms), idle bounce, run cycle (legs, pumping arms, lean, bob), punch (wind-up, throw, recover), grab (both arms forward), flinch (squash), fold away.',
+      'Fighting uses the heroes\' own Mixamo moves (jabs, hooks, uppercuts, kicks, stance, flinches): each clip is read as limb directions and played on these limbs (src/limbanim.js), so new attack clips can be added by name in FIGHT.',
+      'The rest is procedural: getting up (about a second: it rocks, the legs grow out and lift it, then the arms), idle bounce, run cycle (legs, pumping arms, lean, bob), guard (forearms up), grab (both arms forward) and headbutt, fold away.',
       kind === 'car' ? 'A long prop: it gets a pair of legs at each end and gallops (the pairs are half a stride apart).' : 'Two legs, half a stride apart.',
     ],
-    source: [{ file: 'src/living.js', symbol: 'LivingProp' }, { file: 'src/living.js', symbol: 'LIVING' }, { file: 'src/world.js', symbol: 'propGeos' }],
+    source: [{ file: 'src/living.js', symbol: 'LivingProp' }, { file: 'src/living.js', symbol: 'LIVING' }, { file: 'src/limbanim.js', symbol: 'bakeMove' }, { file: 'src/world.js', symbol: 'propGeos' }],
     rows: [
       ['Leg length', `${K.leg} m`], ['Arm length', `${K.arm} m`],
       ['Shoulder height', `${Math.round(K.shY * 100)}% of the prop's height${K.maxSh ? ` (at most ${K.maxSh} m)` : ''}`],
@@ -808,12 +809,9 @@ for (const kind of Object.keys(LIVING)) {
     ],
     swatches: [{ label: 'Limbs', items: [['Rubber hose', 0x1d1b24], ['Sneaker', 0xe8413c], ['Glove, sole', 0xffffff]] }],
     async build() {
-      const mk = (run, ph, punch) => {
-        const lp = new LivingProp(livingMesh(kind), kind, world.vcMat).still(run, ph);
-        if (punch) { lp.atk = { t: 0, dur: 0.5, arm: 1 }; lp.pose(0.26, 0); }
-        return lp.root;
-      };
-      const roots = [mk(0, 0), mk(1, 1.15), mk(0, 0, true)];
+      const mk = () => new LivingProp(livingMesh(kind), kind, world.vcMat);
+      const kicks = kind !== 'car';
+      const roots = [mk().still(0, 0), mk().still(1, 1.15), mk().stillFight('jab_cross'), mk().stillFight(kicks ? 'mma_kick_2' : 'hook'), mk().stillFight('guard')].map((lp) => lp.root);
       const show = (i) => roots.forEach((r, k) => { r.visible = k === i; });
       const subj = roots.map((r, i) => { show(i); return subjectOf([r]); });
       show(0);
@@ -822,7 +820,8 @@ for (const kind of Object.keys(LIVING)) {
         objs: roots, subject: subj[0], measure: [roots[0]],
         views: [
           view(0, 'hero', 'Standing, 3/4 front', 30, 14), view(0, 'front', 'Front', 0, 6), view(0, 'side', 'Side', 90, 6), view(0, 'back', 'Back', 180, 10),
-          view(1, 'run', 'Run cycle (mid-stride)', 65, 10), view(2, 'punch', 'Punch (the throw)', 55, 10),
+          view(1, 'run', 'Run cycle (mid-stride)', 65, 10), view(2, 'punch', 'Jab, as it lands', 55, 10),
+          view(3, 'kick', kicks ? 'Kick, as it lands' : 'Hook, as it lands', 55, 10), view(4, 'guard', 'Blocking', 30, 8),
         ],
       };
     },

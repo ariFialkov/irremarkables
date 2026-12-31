@@ -4,9 +4,11 @@
 // mailbox, tree, lamp, bush, hedge, fence, flower bed or shed the city is
 // dressed with) given cartoon limbs: two rubber-hose legs in big red sneakers
 // and two arms in white gloves. No face: the limbs do the acting. They are
-// separate little meshes hung off pivots, posed by hand each frame (a run
-// cycle, a punch, a grab, a flinch). They grow out of the prop as it gets to
-// its feet, and fold back in when it goes back to sleep.
+// separate little meshes hung off pivots. Getting up, running and grabbing are
+// posed by hand each frame; fighting uses the heroes' own moves (their jabs,
+// hooks, uppercuts and kicks, their stance and flinches: see limbanim.js), plus
+// a guard. The limbs grow out of the prop as it gets to its feet, and fold back
+// in when it goes back to sleep.
 //
 // Only things already standing on the street wake up; nothing is conjured.
 //
@@ -24,7 +26,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { paint } from './world.js';
 import { FXC } from './fx.js';
 import { SFX } from './audio.js';
-import { rand, clamp } from './utils.js';
+import { rand, clamp, pick } from './utils.js';
+import { bakeMove, samplePose, mixPose, newPose, setLimb } from './limbanim.js';
 
 const TAU = Math.PI * 2;
 const WAKE_R = 15, PARTY_R = 17;       // how far the sidekick / the party can be woken from (m)
@@ -43,20 +46,33 @@ const grow = (o, k) => { const g = Math.max(0.001, k), r = Math.max(0.001, Math.
 //   shY         shoulder height (x h, at most maxSh)
 //   r           how wide it is to walk into              hp / hit       blows it takes / damage it does
 export const LIVING = {
-  hydrant: { leg: 0.5, arm: 0.44, hip: 0.5, shY: 0.6, r: 0.5, hp: 3, hit: 38, speed: 11.5 },
-  bin: { leg: 0.55, arm: 0.52, hip: 0.5, shY: 0.66, r: 0.6, hp: 3, hit: 38, speed: 11.5 },
-  mailbox: { leg: 0.42, arm: 0.42, hip: 0.9, shY: 0.86, r: 0.45, hp: 2, hit: 34, speed: 12.5 },
-  bush: { leg: 0.42, arm: 0.48, hip: 0.4, shY: 0.5, r: 0.7, hp: 3, hit: 34, speed: 12 },
-  bench: { leg: 0.62, arm: 0.6, hip: 0.72, shY: 0.55, r: 1.0, hp: 4, hit: 44, speed: 10.5 },
-  tree: { leg: 0.6, arm: 0.7, hip: 0.5, shY: 0.4, r: 0.7, hp: 4, hit: 46, speed: 10, maxSh: 1.25 },
-  lamppost: { leg: 0.6, arm: 0.66, hip: 0.6, shY: 0.3, r: 0.5, hp: 3, hit: 42, speed: 11, maxSh: 1.35 },
-  hedge: { leg: 0.5, arm: 0.55, hip: 0.6, shY: 0.6, r: 0.9, hp: 4, hit: 40, speed: 10.5 },
-  fence: { leg: 0.46, arm: 0.5, hip: 0.72, shY: 0.7, r: 1.0, hp: 2, hit: 36, speed: 11.5 },
-  flowers: { leg: 0.42, arm: 0.42, hip: 0.6, shY: 0.4, r: 0.7, hp: 2, hit: 32, speed: 12.5 },
-  shed: { leg: 0.85, arm: 0.85, hip: 0.6, shY: 0.5, r: 1.15, hp: 6, hit: 66, speed: 9 },
-  car: { leg: 0.78, arm: 0.85, hip: 0.82, shY: 0.5, r: 1.35, hp: 6, hit: 70, speed: 9.5 },
+  hydrant: { leg: 0.5, arm: 0.54, hip: 0.5, shY: 0.6, r: 0.5, hp: 3, hit: 38, speed: 11.5 },
+  bin: { leg: 0.55, arm: 0.62, hip: 0.5, shY: 0.66, r: 0.6, hp: 3, hit: 38, speed: 11.5 },
+  mailbox: { leg: 0.46, arm: 0.52, hip: 0.9, shY: 0.86, r: 0.45, hp: 2, hit: 34, speed: 12.5 },
+  bush: { leg: 0.46, arm: 0.6, hip: 0.4, shY: 0.5, r: 0.7, hp: 3, hit: 34, speed: 12 },
+  bench: { leg: 0.62, arm: 0.78, hip: 0.72, shY: 0.55, r: 1.0, hp: 4, hit: 44, speed: 10.5 },
+  tree: { leg: 0.8, arm: 1.15, hip: 0.5, shY: 0.4, r: 0.7, hp: 4, hit: 46, speed: 10, maxSh: 1.4 },
+  lamppost: { leg: 0.85, arm: 1.15, hip: 0.6, shY: 0.3, r: 0.5, hp: 3, hit: 42, speed: 11, maxSh: 1.6 },
+  hedge: { leg: 0.52, arm: 0.76, hip: 0.6, shY: 0.6, r: 0.9, hp: 4, hit: 40, speed: 10.5 },
+  fence: { leg: 0.5, arm: 0.72, hip: 0.72, shY: 0.7, r: 1.0, hp: 2, hit: 36, speed: 11.5 },
+  flowers: { leg: 0.44, arm: 0.56, hip: 0.6, shY: 0.4, r: 0.7, hp: 2, hit: 32, speed: 12.5 },
+  shed: { leg: 0.85, arm: 1.05, hip: 0.6, shY: 0.5, r: 1.15, hp: 6, hit: 66, speed: 9 },
+  car: { leg: 0.78, arm: 1.0, hip: 0.82, shY: 0.5, r: 1.35, hp: 6, hit: 70, speed: 9.5 },
 };
 export const LIVING_KINDS = Object.keys(LIVING);
+
+// The moves each build throws. Uprights use everything; wide things (a bench, a
+// fence) keep to punches and front kicks, and turn less, so they don't sweep the
+// street; a car boxes with its front end up on four legs.
+const HANDS = ['jab_cross', 'hook', 'uppercut_jab', 'elbow_uppercut_combo'];
+const FIGHT = {
+  upright: { moves: [...HANDS, 'mma_kick_2', 'side_kick', 'roundhouse_kick', 'mma_kick', 'standing_melee_kick'], turn: 1 },
+  wide: { moves: [...HANDS, 'standing_melee_kick', 'mma_kick_2'], turn: 0.4 },
+  car: { moves: ['jab_cross', 'hook', 'uppercut_jab', 'mutant_swiping'], turn: 0.22 },
+};
+const buildOf = (kind) => (kind === 'car' ? 'car' : ['bench', 'hedge', 'fence', 'shed', 'flowers'].includes(kind) ? 'wide' : 'upright');
+const ATK_SPEED = 1.25;                 // as the heroes (anim.js)
+const FLINCHES = ['reaction', 'reaction_2', 'reaction_3'];
 
 // ---- limb geometry (vertex-coloured, shared by every living prop of a size) ----
 const GEO = new Map();
@@ -81,6 +97,9 @@ function legGeos(L, s) {
         ball(0.115 * s, 0.085 * s, 0.2 * s, 0, -half + 0.03 * s, 0.085 * s, SNEAKER),
         ball(0.1 * s, 0.07 * s, 0.09 * s, 0, -half + 0.02 * s, 0.23 * s, WHITE, 8),
         slab(0.215 * s, 0.04 * s, 0.42 * s, 0, -half - 0.045 * s, 0.085 * s, WHITE),
+        // a red tread, so a kick shows a shoe and not a blank white tile
+        slab(0.15 * s, 0.012 * s, 0.17 * s, 0, -half - 0.068 * s, 0.17 * s, SNEAKER),
+        slab(0.15 * s, 0.012 * s, 0.11 * s, 0, -half - 0.068 * s, -0.04 * s, SNEAKER),
         slab(0.11 * s, 0.012 * s, 0.02 * s, 0, -half + 0.118 * s, 0.07 * s, WHITE),
         slab(0.11 * s, 0.012 * s, 0.02 * s, 0, -half + 0.112 * s, 0.13 * s, WHITE),
       ], false),
@@ -151,6 +170,8 @@ function fit(mesh, kind) {
   return f;
 }
 
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
+
 export class LivingProp {
   // mesh: the prop (its origin on the ground, facing +Z). mat: the vertex-colour material for the limbs.
   constructor(mesh, kind, mat) {
@@ -158,7 +179,7 @@ export class LivingProp {
     this.kind = kind;
     this.mesh = mesh;
     const F = this.F = fit(mesh, kind);
-    const s = this.s = clamp(0.75 + F.h * 0.22, 0.85, 1.35) * (kind === 'car' ? 1.25 : 1);
+    const s = this.s = clamp(0.78 + F.h * 0.24, 0.9, 1.65) * (kind === 'car' ? 1.25 : 1);
     this.root = new THREE.Group();          // on the ground, turned to face where it's going
     this.body = new THREE.Group();          // rides up on the legs; the prop hangs in it
     this.root.add(this.body);
@@ -195,7 +216,16 @@ export class LivingProp {
     this.ph = rand(0, TAU);
     this.run = 0;          // 0 standing .. 1 flat out
     this.speed = 0;
-    this.atk = null;       // { t, dur, arm }
+    // fighting: act is the move being played (a blow or a flinch), else a stance
+    this.style = FIGHT[buildOf(kind)];
+    this.moveI = Math.floor(rand(0, 12));
+    this.act = null;       // { b, t, end, speed, mode: 'attack' | 'hit' }
+    this.stance = false;   // squared up to somebody
+    this.guard = false;    // arms up: a blow is coming
+    this.guardK = 0;
+    this.fightK = 0;       // how much of the fight pose is showing, 0..1
+    this.cur = newPose(); this.was = newPose(); this.mixK = 1; this.src = null;
+    this.butt = 0;         // a headbutt, while its hands are full
     this.grab = 0;         // 0..1 both arms round somebody
     this.flinch = 0;
     this.adopt();
@@ -206,6 +236,83 @@ export class LivingProp {
   adopt() {
     const m = this.mesh;
     if (m.parent !== this.body) { this.body.add(m); m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); }
+  }
+
+  get attacking() { return this.act?.mode === 'attack'; }
+  get reeling() { return this.act?.mode === 'hit'; }
+
+  // throw a blow (the next in its repertoire, or a named one). Returns how long
+  // it takes and when it lands, in seconds from now.
+  attack(name = this.style.moves[this.moveI++ % this.style.moves.length]) {
+    const b = bakeMove(name);
+    if (!b) return { dur: 0.6, hits: [0.25] };
+    const hits = b.impacts.length ? b.impacts : [b.dur * 0.5];
+    const from = Math.max(0, hits[0] - 0.42), end = Math.min(b.dur, hits[hits.length - 1] + 0.32);
+    this.play(b, from, end, ATK_SPEED, 'attack');
+    return { dur: (end - from) / ATK_SPEED, hits: hits.map((h) => (h - from) / ATK_SPEED) };
+  }
+  // knocked about by one
+  reel() {
+    this.flinch = 1;
+    const b = bakeMove(pick(FLINCHES));
+    if (b) this.play(b, 0.06, b.dur * 0.55, 1.4, 'hit');
+  }
+  play(b, from, end, speed, mode) { this.act = { b, t: from, z0: samplePose(b, from, newPose()).z, end, speed, mode }; }
+
+  // the fight layer: the heroes' stance, moves and flinches, laid over the
+  // hand-made pose and blended in and out of it
+  fight(dt, time) {
+    const act = this.act;
+    if (act) { act.t += dt * act.speed; if (act.t >= act.end) this.act = null; }
+    const a = this.act, want = this.awake && this.k >= 1 && this.grab < 0.35 && (a || this.guard || (this.stance && this.run < 0.4)) ? 1 : 0;
+    this.fightK += (want - this.fightK) * Math.min(1, dt * (want ? 16 : 9));
+    this.guardK += ((this.guard && !a ? 1 : 0) - this.guardK) * Math.min(1, dt * 20);
+    if (this.fightK < 0.004 || !bakeMove('jab_cross')) { this.fightK = want ? this.fightK : 0; return; }
+
+    // whatever it's doing now, eased in from whatever it was doing before
+    const src = a ? a.b.name + ':' + a.mode + ':' + (a.id ||= Math.random()) : 'stance';
+    if (src !== this.src) { mixPose(this.cur, this.cur, 0, this.was); this.src = src; this.mixK = 0; }
+    this.mixK = Math.min(1, this.mixK + dt / 0.15);
+    const p = this._p || (this._p = newPose());
+    if (a) { samplePose(a.b, a.t, p); p.z -= a.z0; p.x = 0; }
+    else { samplePose(bakeMove('jab_cross'), 0, p); p.x = p.z = 0; p.lift = Math.max(0, Math.sin(time * 9 + this.ph0())) * 0.035; }   // up on its toes
+    if (this.guardK > 0.01) {
+      // forearms up and together in front, weight back
+      const g = this._g || (this._g = newPose());
+      mixPose(p, p, 0, g);
+      for (const i of [0, 1]) { const sd = i ? 1 : -1; setLimb(g, i, _a.set(-sd * 0.22, -0.3, 0.93).normalize(), _b.set(-sd * 0.3, 0.94, 0.16).normalize()); }
+      g.z = -0.16; g.lift = 0;
+      mixPose(p, g, this.guardK, p);
+    }
+    // (easing between two far-apart poses can change its mind about which way round
+    // is shorter, so nothing may turn faster than the quickest real blow does)
+    const last = mixPose(this.cur, this.cur, 0, this._l || (this._l = newPose()));
+    const c = mixPose(this.was, p, smooth(this.mixK), this.cur), fk = this.fightK, wide = this.legs.length > 2;
+    if (dt > 0 && fk > 0.5) for (let i = 0; i < 9; i++) { _q1.copy(c.q[i]); c.q[i].copy(last.q[i]).rotateTowards(_q1, (i ? 34 : 22) * dt); }
+
+    // the trunk turns with the move (less, the wider it is)
+    const bq = _q1.identity().slerp(c.q[0], this.style.turn);
+    this.body.quaternion.slerp(bq, fk);
+    const inv = _q2.copy(this.body.quaternion).invert();
+    const point = (up, lo, i) => {
+      up.quaternion.slerp(_q3.copy(inv).multiply(c.q[1 + i * 2]), fk);
+      lo.quaternion.slerp(_q3.copy(c.q[1 + i * 2]).invert().multiply(c.q[2 + i * 2]), fk);
+    };
+    this.arms.forEach((A, i) => point(A.sh, A.el, i));
+    if (!wide) {
+      this.legs.forEach((L, i) => point(L.hip, L.knee, 2 + i));
+      // ...and stands as high as whichever leg is holding it up
+      let low = 0;
+      this.legs.forEach((L, i) => {
+        const y = _a.copy(L.hip.position).applyQuaternion(this.body.quaternion).y
+          + (_a.set(0, -1, 0).applyQuaternion(c.q[5 + i * 2]).y + _b.set(0, -1, 0).applyQuaternion(c.q[6 + i * 2]).y) * this.K.leg / 2;
+        low = Math.min(low, y);
+      });
+      const y = 0.06 * this.s - low + c.lift * 0.8;
+      this.body.position.y += (y - this.body.position.y) * fk;
+    }
+    // the lunge of it, without leaving its spot
+    this.body.position.z += clamp(c.z * 0.55, -0.5, 0.75) * fk;
   }
 
   // one frame. time only drives the idle bounce.
@@ -225,48 +332,46 @@ export class LivingProp {
     const run = this.run, ph = this.ph;
     const idle = Math.sin(time * 5.5 + this.ph0()) * (1 - run);
 
-    // the punch: wind up, throw, hold a beat, come back
-    let punch = 0, wind = 0, arm = -1;
-    if (this.atk) {
-      const a = this.atk;
-      a.t += dt;
-      const u = a.t / a.dur;
-      arm = a.arm;
-      wind = u < 0.32 ? Math.sin((u / 0.32) * Math.PI * 0.5) : Math.max(0, 1 - (u - 0.32) / 0.12);
-      punch = u < 0.32 ? 0 : u < 0.5 ? (u - 0.32) / 0.18 : Math.max(0, 1 - (u - 0.62) / 0.38);
-      punch = clamp(punch, 0, 1);
-      if (u >= 1) this.atk = null;
-    }
+    this.butt = Math.max(0, this.butt - dt * 3);
+    const butt = Math.sin(Math.PI * this.butt) * (this.butt > 0 ? 1 : 0);
 
     // the body: up on its legs, bobbing, leaning into the run, squashed by a blow
     const legLen = K.leg * 0.93 + 0.07 * s;
     const squash = (1 - this.flinch * 0.22) * (1 - crouch);
-    this.body.position.set(0, legLen * k * (1 - 0.05 * run) + Math.abs(Math.sin(ph)) * 0.09 * run * k + idle * 0.025 * k, punch * 0.28 - wind * 0.12);
-    this.body.rotation.set(0.2 * run + punch * 0.26 - wind * 0.16 - this.flinch * 0.3, 0, Math.sin(ph) * 0.07 * run + stir * 0.07);
+    this.body.position.set(0, legLen * k * (1 - 0.05 * run) + Math.abs(Math.sin(ph)) * 0.09 * run * k + idle * 0.025 * k, butt * 0.22);
+    this.body.rotation.set(0.2 * run + butt * 0.42 - this.flinch * 0.3, 0, Math.sin(ph) * 0.07 * run + stir * 0.07);
     this.body.scale.set(1 + (1 - squash) * 0.6, squash, 1 + (1 - squash) * 0.6);
 
     for (const L of this.legs) {
       const p = ph + L.off;
       grow(L.hip, k);
-      L.hip.rotation.set(-Math.sin(p) * 0.95 * run - 0.2 * run + punch * 0.25 * L.sd, 0, L.sd * (0.06 + 0.1 * (1 - run)) * 1);
-      L.knee.rotation.x = (0.12 + Math.max(0, Math.cos(p)) * 1.25) * run + this.flinch * 0.5;
+      L.hip.rotation.set(-Math.sin(p) * 0.95 * run - 0.2 * run, 0, L.sd * (0.06 + 0.1 * (1 - run)) * 1);
+      L.knee.rotation.set((0.12 + Math.max(0, Math.cos(p)) * 1.25) * run + this.flinch * 0.5, 0, 0);
     }
     for (let i = 0; i < this.arms.length; i++) {
       const A = this.arms[i], p = ph + (A.sd > 0 ? 0 : Math.PI);
       grow(A.sh, ka);
       // at rest: out from the side, elbows bent, fists up; pumping when it runs
       let rx = Math.sin(p) * 1.05 * run - 0.25 * (1 - run), rz = A.sd * (0.55 + 0.2 * (1 - run) + idle * 0.04), el = -(1.5 * run + 1.9 * (1 - run));
-      if (i === arm) { rx = wind * 1.0 - punch * 1.75; rz = A.sd * (0.3 - punch * 0.15); el = -(1.9 * wind * (1 - punch) + 0.1 * punch); }
       if (this.grab > 0) { const g = this.grab; rx = rx * (1 - g) - 1.45 * g; rz = rz * (1 - g) - A.sd * 0.28 * g; el = el * (1 - g) - 0.5 * g; }
       A.sh.rotation.set(rx, 0, rz);
-      A.el.rotation.x = el;
+      A.el.rotation.set(el, 0, 0);
     }
+    this.fight(dt, time);
     this.root.rotation.y = this.yaw;
   }
   ph0() { return this.F.h * 3.1; }
 
   // a fixed pose, for a still picture (the asset catalog)
   still(run = 1, ph = 1.15) { this.k = 1; this.awake = true; this.run = run; this.speed = run * 7; this.ph = ph; this.pose(0, 0); return this; }
+  // ...or part way through a move: 1 = the moment it lands
+  stillFight(name, k = 1) {
+    this.still(0, 0); this.stance = true;
+    if (name === 'guard') this.guard = true;
+    const m = name && name !== 'guard' ? this.attack(name) : null, T = m ? m.hits[0] * k : 0.8;
+    for (let i = 0; i < 40; i++) this.pose(T / 40, 0);
+    return this;
+  }
 
   dispose() {
     this.root.parent?.remove(this.root);
@@ -297,7 +402,7 @@ export const livingMethods = {
     lp.wakeAt = this.time + delay;
     lp.started = false;
     lp.k = 0;
-    lp.hp = lp.K.hp; lp.cd = rand(0.2, 0.5); lp.repath = 0; lp.target = null; lp.hitAt = 0; lp.struck = 0;
+    lp.hp = lp.K.hp; lp.cd = rand(0.2, 0.5); lp.repath = 0; lp.target = null; lp.hitAt = 0; lp.strikes = []; lp.jabs = 0;
     lp.slot = rand(0, TAU); lp.slotR = rand(2.4, 4.2) + lp.K.r * 0.6;
     this.scene.add(lp.root);
     this.living.push(lp);
@@ -414,7 +519,7 @@ export const livingMethods = {
   livingMove(lp, x, z, stop, dt, top = lp.K.speed) {
     const dx = x - lp.pos.x, dz = z - lp.pos.z, d = Math.hypot(dx, dz);
     if (d > stop) {
-      const sp = Math.min(top, 2.5 + (d - stop) * 4.5) * (lp.atk ? 0.25 : 1);
+      const sp = Math.min(top, 2.5 + (d - stop) * 4.5) * (lp.attacking || lp.reeling || lp.guard ? 0.2 : 1);
       lp.speed = sp;
       lp.pos.x += (dx / d) * sp * dt; lp.pos.z += (dz / d) * sp * dt;
       this.world.resolve(lp.pos, lp.K.r, 0);
@@ -429,14 +534,27 @@ export const livingMethods = {
     lp.cd -= dt; lp.repath -= dt;
     lp.grab += ((lp.held ? 1 : 0) - lp.grab) * Math.min(1, dt * 10);
 
-    // a blow it has coming lands: it's furniture, it can take a few
+    // a blow coming in: it gets its arms up in time, or it doesn't
+    lp.guard = !!lp.hitAt && lp.blocks && !lp.attacking && t > lp.hitAt - 0.3;
     if (lp.hitAt && t >= lp.hitAt) {
-      lp.hitAt = 0; lp.hp--;
-      lp.flinch = 1;
-      this.hitFx(lp.pos.x, lp.pos.y + lp.F.h * 0.6 + 0.4, lp.pos.z, 0.7);
-      this.sfxAt('slam', lp.pos.x, lp.pos.z, true);
-      if (lp.held) { lp.held.pinUntil = 0; lp.held = null; lp.cd = 1.0; }
-      if (lp.hp <= 0) { lp.until = t; return; }
+      const from = lp.hitBy?.ch, up = lp.F.h * 0.6 + 0.4;
+      const held = lp.guard;
+      lp.hitAt = 0;
+      if (held && from) {
+        // taken on the forearms, and the one who threw it is left open
+        const nx = from.pos.x - lp.pos.x, nz = from.pos.z - lp.pos.z, n = Math.hypot(nx, nz) || 1;
+        this.guardFx(lp.pos.x + (nx / n) * (K.r + 0.3), lp.pos.y + Math.min(up, 1.6), lp.pos.z + (nz / n) * (K.r + 0.3), 'block', GREEN, false);
+        lp.pos.x -= (nx / n) * 0.15; lp.pos.z -= (nz / n) * 0.15;
+        lp.cd = Math.min(lp.cd, 0.12);                            // and straight back at them
+      } else {
+        lp.hp--;
+        this.hitFx(lp.pos.x, lp.pos.y + up, lp.pos.z, 0.7);
+        this.sfxAt('slam', lp.pos.x, lp.pos.z, true);
+        // the big ones swing through it; the rest are knocked out of what they were doing
+        if (lp.attacking && K.hp > 3) lp.flinch = 1; else { lp.reel(); lp.strikes.length = 0; lp.cd = Math.max(lp.cd, 0.45); }
+        if (lp.held) { lp.held.pinUntil = 0; lp.held = null; lp.cd = 1.0; }
+        if (lp.hp <= 0) { lp.until = t; return; }
+      }
     }
 
     // who to go for
@@ -460,7 +578,7 @@ export const livingMethods = {
     const b = lp.target;
     if (!b) {
       // nobody about: keep station round the hero
-      lp.held = null;
+      lp.held = null; lp.stance = false;
       const a = lp.slot + t * 0.3;
       this.livingMove(lp, P.pos.x + Math.sin(a) * lp.slotR, P.pos.z + Math.cos(a) * lp.slotR, 0.6, dt, 13);
       return;
@@ -469,11 +587,27 @@ export const livingMethods = {
     const reach = K.r + 0.75 + 0.5 * b.ch.curScale;
     const d = this.livingMove(lp, b.ch.pos.x, b.ch.pos.z, reach * 0.82, dt);
     const armored = b.hunter && this.director.phase === 'strike';
+    lp.stance = d < reach + 2.2;
+
+    // it swings back: they're fighting it, not standing there (mostly in the beat between its moves)
+    if (d < reach + 0.9 && lp.held !== b && !lp.hitAt && !this.stop && b.attackCd <= 0 && !b.ch.attacking && !b.ch.frozen && !(b.dazeUntil > t) && Math.random() < dt * (lp.attacking ? 0.6 : 6)) {
+      const mv = b.ch.startAttack();
+      b.attackCd = mv.duration + rand(0.4, 0.9);
+      b.ch.yaw = Math.atan2(lp.pos.x - b.ch.pos.x, lp.pos.z - b.ch.pos.z);
+      lp.hitAt = t + mv.hits[0]; lp.hitBy = b;
+      lp.blocks = Math.random() < 0.5;
+    }
+    // its own blows land when the move does
+    while (lp.strikes.length && t >= lp.strikes[0].at) this.livingStrike(lp, lp.strikes.shift(), reach, armored);
+    const ready = d < reach + 0.25 && lp.cd <= 0 && !lp.act && !lp.hitAt && !lp.held;   // (with a blow on its way it sees to that first)
 
     if (guard) {
-      // the sidekick: arms round them. Held, they can't swing and every blow of yours is a counter;
-      // they shake it off after a few seconds (sooner, if they're one of the ones ending the round)
-      if (!lp.held && d < reach + 0.3 && lp.cd <= 0) {
+      // the sidekick: a blow or two, then arms round them. Held, they can't swing and every blow
+      // of yours is a counter; they shake it off after a few seconds (sooner, if they're one of
+      // the ones ending the round)
+      if (ready && lp.jabs < 1) { lp.jabs++; this.livingSwing(lp, b, 0.35, 0.05); }
+      else if (ready) {
+        lp.jabs = 0;
         lp.held = b; lp.heldAt = t; lp.slapAt = t + 0.5;
         this.bam(b.ch.pos.x, b.ch.feetY + 2.2, b.ch.pos.z, 'hit', 0.8);
         this.sfxAt('punch', lp.pos.x, lp.pos.z, true);
@@ -490,6 +624,7 @@ export const livingMethods = {
           for (let i = this.pendingHits.length - 1; i >= 0; i--) if (this.pendingHits[i].bot === b) this.pendingHits.splice(i, 1)[0].cancelled = true;
           if (t >= lp.slapAt) {
             lp.slapAt = t + 0.9;
+            lp.butt = 1;                                                     // hands full: it uses its head
             if (b.hp > 14) b.hp -= 10;                                       // it softens them up; the finish is yours
             b.ch.hitReaction(!armored);
             this.hitFx(b.ch.pos.x, b.ch.feetY + 1.4, b.ch.pos.z, 0.6);
@@ -501,33 +636,34 @@ export const livingMethods = {
 
     // the mob: swarmed enemies can't walk away, and swing back
     if (d < 4.5) b.pinUntil = Math.max(b.pinUntil || 0, t + 0.25);
-    if (d < reach + 0.9 && !lp.hitAt && !this.stop && b.attackCd <= 0 && !b.ch.attacking && !b.ch.frozen && !(b.dazeUntil > t) && Math.random() < dt * 1.4) {
-      const mv = b.ch.startAttack();
-      b.attackCd = mv.duration + rand(0.4, 0.9);
-      b.ch.yaw = Math.atan2(lp.pos.x - b.ch.pos.x, lp.pos.z - b.ch.pos.z);
-      lp.hitAt = t + mv.hits[0];
+    if (ready) this.livingSwing(lp, b, 1.4, rand(0.12, 0.34));   // (it spends part of the fight on the defence)
+  },
+
+  // throw one of its moves at b. k scales what it does; rest: the beat after it.
+  // A long move hits for more (and one with several blows shares it out), so
+  // every repertoire comes to about the same over a fight.
+  livingSwing(lp, b, k, rest) {
+    const m = lp.attack(), t = this.time;
+    lp.cd = m.dur + rest;
+    const dmg = (lp.K.hit * k * Math.max(0.9, (m.dur + 0.23) / 0.83)) / m.hits.length;
+    lp.strikes = m.hits.map((h) => ({ at: t + h, dmg, b }));
+  },
+
+  livingStrike(lp, h, reach, armored) {
+    const v = h.b, guard = lp.mode === 'guard';
+    if (!v || !v.ch.alive || v.held || Math.hypot(v.ch.pos.x - lp.pos.x, v.ch.pos.z - lp.pos.z) > reach + 1.1) return;
+    const nx = v.ch.pos.x - lp.pos.x, nz = v.ch.pos.z - lp.pos.z, n = Math.hypot(nx, nz) || 1;
+    const bx = v.ch.pos.x, by = v.ch.feetY + 1.4, bz = v.ch.pos.z;
+    v.hp = guard ? Math.min(v.hp, Math.max(12, v.hp - h.dmg)) : v.hp - h.dmg;           // (the sidekick leaves the finish to you)
+    v.ch.hitReaction(!armored);
+    if (!armored) {
+      for (let i = this.pendingHits.length - 1; i >= 0; i--) if (this.pendingHits[i].bot === v) this.pendingHits.splice(i, 1)[0].cancelled = true;
+      for (const q of this.living) if (q.hitBy === v && q.hitAt - this.time > 0.2) q.hitAt = 0;   // beat them to it
     }
-    if (d < reach + 0.25 && lp.cd <= 0 && !lp.atk) {
-      lp.atk = { t: 0, dur: 0.5, arm: Math.random() < 0.5 ? 0 : 1 };
-      lp.cd = 0.5 + rand(0.2, 0.45);
-      lp.struck = t + 0.5 * 0.42;
-      lp.strikeAt = b;
-    }
-    if (lp.struck && t >= lp.struck) {
-      const v = lp.strikeAt;
-      lp.struck = 0;
-      if (v && v.ch.alive && !v.held && Math.hypot(v.ch.pos.x - lp.pos.x, v.ch.pos.z - lp.pos.z) < reach + 1.1) {
-        const nx = v.ch.pos.x - lp.pos.x, nz = v.ch.pos.z - lp.pos.z, n = Math.hypot(nx, nz) || 1;
-        const bx = v.ch.pos.x, by = v.ch.feetY + 1.4, bz = v.ch.pos.z;
-        v.hp -= K.hit;
-        v.ch.hitReaction(!armored);
-        if (!armored) for (let i = this.pendingHits.length - 1; i >= 0; i--) if (this.pendingHits[i].bot === v) this.pendingHits.splice(i, 1)[0].cancelled = true;
-        this.knock(v, nx / n, nz / n, 3.5 + K.hit * 0.05);
-        this.hitFx(bx, by, bz, K.hit > 50 ? 1.3 : 0.9, true);
-        this.sfxAt('punch', bx, bz, true);
-        if (v.hp <= 0) this.killBot(v, { byPlayer: true });
-        else this.bam(bx, by + 0.1, bz, 'hit', 0.8);
-      }
-    }
+    this.knock(v, nx / n, nz / n, guard ? 1.5 : 3.5 + h.dmg * 0.05);
+    this.hitFx(bx, by, bz, h.dmg > 50 ? 1.3 : 0.9, true);
+    this.sfxAt('punch', bx, bz, true);
+    if (v.hp <= 0) this.killBot(v, { byPlayer: true });
+    else this.bam(bx, by + 0.1, bz, 'hit', 0.8);
   },
 };

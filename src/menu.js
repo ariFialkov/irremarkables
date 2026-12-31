@@ -344,8 +344,8 @@ const ACTS = {
     },
   },
   animation: {
-    // the hydrant beside them wakes up, stretches its legs, throws a punch, and sits back down
-    dur: 4.6, shot: 'stage',
+    // the hydrant beside them wakes up, stretches its legs, throws a punch and a kick, and sits back down
+    dur: 5.6, shot: 'stage',
     start(g, M, ch) {
       ch.cast('animation');
       const kind = pick(['hydrant', 'bin', 'mailbox']);
@@ -354,7 +354,7 @@ const ACTS = {
       lp.pos.set(x, ch.groundY, z);
       lp.yaw = M.yaw + M.shotSide * 0.5;
       g.scene.add(lp.root);
-      this.lp = lp; this.hit = false;
+      this.lp = lp; this.hit = 0;
       SFX.play('wake', 0.6);
       g.energy.bolt(M.pos.x, ch.groundY + 1.4, M.pos.z, x, ch.groundY + 0.7, z, { color: 0x5fe04a, width: 0.24, dur: 0.35, jag: 0.25 });
       g.fx.ring(x, z, { color: 0x5fe04a, maxR: 2.6, dur: 0.4 });
@@ -363,8 +363,10 @@ const ACTS = {
     tick(g, M, ch, t, dt) {
       const lp = this.lp; if (!lp) return;
       lp.speed = t > 1.2 && t < 2.5 ? 7 : 0;                       // a jog on the spot
-      if (t > 2.8 && !this.hit) { this.hit = true; lp.atk = { t: 0, dur: 0.5, arm: 0 }; }
-      if (t > 3.7) lp.awake = false;
+      lp.stance = t > 2.4;
+      if (t > 2.7 && this.hit < 1) { this.hit = 1; lp.attack('jab_cross'); }
+      if (t > 3.6 && this.hit < 2) { this.hit = 2; lp.attack('mma_kick_2'); }
+      if (t > 4.7) lp.awake = false;
       lp.pose(dt, g.time);
     },
     end(g) {
